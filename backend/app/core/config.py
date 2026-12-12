@@ -1,5 +1,6 @@
 from functools import lru_cache
-from typing import Optional
+from typing import Any, Optional
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -37,6 +38,13 @@ class Settings(BaseSettings):
 
     # Local demo storage (Smart Visit & local draft protocols only)
     local_storage_dir: str = "./data"
+
+    @field_validator("demo_patient_id", "demo_doctor_id", mode="before")
+    @classmethod
+    def empty_str_to_none(cls, v: Any) -> Any:
+        if v == "" or v is None:
+            return None
+        return v
 
     @property
     def cors_origins_list(self) -> list[str]:

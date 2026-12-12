@@ -32,5 +32,7 @@ fi
 
 mkdir -p "$OUT_DIR"
 OUT_FILE="${OUT_DIR}/${SCREEN_NAME}.png"
-adb exec-out screencap -p > "$OUT_FILE"
+adb shell screencap -p /sdcard/mydoc_capture.png >/dev/null
+adb pull /sdcard/mydoc_capture.png "$OUT_FILE" >/dev/null
+adb shell rm -f /sdcard/mydoc_capture.png >/dev/null
 echo "Saved real Android screenshot to: $OUT_FILE"
