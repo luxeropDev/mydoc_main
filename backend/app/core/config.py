@@ -1,0 +1,55 @@
+from functools import lru_cache
+from typing import Optional
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # MyDoc API
+    mydoc_api_base_url: str = "https://api.my-doc.kz/api"
+    mydoc_api_token: str = ""
+    mydoc_rate_limit_interval_sec: float = 0.35
+    mydoc_request_timeout_sec: float = 20.0
+    mydoc_cache_ttl_sec: int = 300
+
+    # Server
+    app_env: str = "development"
+    app_host: str = "0.0.0.0"
+    app_port: int = 8000
+    cors_allow_origins: str = "*"
+
+    # Demo Auth (official auth API not yet available in MyDoc v1.1)
+    demo_auth_enabled: bool = True
+    demo_patient_phone: str = "+77777888888"
+    demo_patient_password: str = "demo-patient-pass"
+    demo_patient_name: str = "Айгерим Нурланова"
+    demo_patient_id: Optional[int] = None
+
+    demo_doctor_phone: str = "+77015551234"
+    demo_doctor_password: str = "demo-doctor-pass"
+    demo_doctor_name: str = "Врач-терапевт (Demo)"
+    demo_doctor_id: Optional[int] = None
+
+    # Local demo storage (Smart Visit & local draft protocols only)
+    local_storage_dir: str = "./data"
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        if self.cors_allow_origins.strip() == "*":
+            return ["*"]
+        return [o.strip() for o in self.cors_allow_origins.split(",") if o.strip()]
+
+    @property
+    def has_mydoc_token(self) -> bool:
+        tok = self.mydoc_api_token.strip()
+        return bool(tok) and tok != "replace-with-your-mydoc-subscriber-token"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

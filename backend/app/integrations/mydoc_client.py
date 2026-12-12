@@ -1,0 +1,160 @@
+import asyncio
+import json
+from typing import Any, Optional
+import httpx
+
+from app.core.config import Settings, get_settings
+from app.core.exceptions import (
+    MyDocConfigError,
+    MyDocRateLimitError,
+    MyDocUpstreamError,
+)
+from app.core.logging import get_logger
+from app.integrations.cache import TTLCache
+from app.integrations.rate_limiter import SerializedRateLimiter
+from app.integrations.response_parser import MyDocEnvelope, parse_mydoc_response
+
+logger = get_logger(__name__)
+
+
+class MyDocClient:
+    """Centralized, rate-limited HTTP client for MyDoc REST API v1.1."""
+
+    def __init__(
+        self,
+        settings: Optional[Settings] = None,
+        transport: Optional[httpx.AsyncBaseTransport] = None,
+    ) -> None:
+        self._settings = settings or get_settings()
+        self._rate_limiter = SerializedRateLimiter(self._settings.mydoc_rate_limit_interval_sec)
+        self._cache = TTLCache(default_ttl_sec=self._settings.mydoc_cache_ttl_sec)
+        self._transport = transport
+        self._client: Optional[httpx.AsyncClient] = None
+
+    def _get_client(self) -> httpx.AsyncClient:
+        if self._client is None or self._client.is_closed:
+            self._client = httpx.AsyncClient(
+                base_url=self._settings.mydoc_api_base_url.rstrip("/") + "/",
+                timeout=self._settings.mydoc_request_timeout_sec,
+                transport=self._transport,
+                headers={"Accept": "application/json"},
+            )
+        return self._client
+
+    async def close(self) -> None:
+        if self._client is not None and not self._client.is_closed:
+            await self._client.aclose()
+
+    def _build_cache_key(self, path: str, params: Optional[dict[str, Any]]) -> str:
+        clean_params = {k: v for k, v in (params or {}).items() if v is not None}
+        return f"{path}?{json.dumps(clean_params, sort_keys=True, ensure_ascii=False)}"
+
+    def invalidate_cache(self, prefix: str = "") -> None:
+        if prefix:
+            self._cache.invalidate_prefix(prefix)
+        else:
+            self._cache.clear()
+
+    async def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: Optional[dict[str, Any]] = None,
+        json_body: Optional[dict[str, Any]] = None,
+        use_cache: bool = False,
+        cache_ttl_sec: Optional[int] = None,
+        max_get_retries: int = 2,
+    ) -> MyDocEnvelope:
+        if not self._settings.has_mydoc_token:
+            raise MyDocConfigError()
+
+        method_upper = method.upper()
+        clean_path = path.lstrip("/")
+        clean_params = {k: v for k, v in (params or {}).items() if v is not None}
+
+        cache_key = ""
+        if method_upper == "GET" and use_cache:
+            cache_key = self._build_cache_key(clean_path, clean_params)
+            cached = self._cache.get(cache_key)
+            if cached is not None:
+                return cached
+
+        # IMPORTANT: MyDoc docs require Authorization: <TOKEN> WITHOUT "Bearer" prefix.
+        headers = {"Authorization": self._settings.mydoc_api_token.strip()}
+        if json_body is not None:
+            headers["Content-Type"] = "application/json"
+
+        attempts = (max_get_retries + 1) if method_upper == "GET" else 1
+        last_exc: Optional[Exception] = None
+
+        for attempt in range(attempts):
+            await self._rate_limiter.acquire()
+            try:
+                logger.info(
+                    "MyDoc API request",
+                    extra={"extra_data": {"method": method_upper, "path": clean_path, "params": clean_params}},
+                )
+                resp = await self._get_client().request(
+                    method=method_upper,
+                    url=clean_path,
+                    params=clean_params or None,
+                    json=json_body,
+                    headers=headers,
+                )
+                try:
+                    payload = resp.json()
+                except ValueError:
+                    payload = None
+
+                envelope = parse_mydoc_response(resp.status_code, payload)
+                if method_upper == "GET" and use_cache and cache_key:
+                    self._cache.set(cache_key, envelope, ttl_sec=cache_ttl_sec)
+                return envelope
+
+            except (MyDocRateLimitError, MyDocUpstreamError, httpx.TimeoutException, httpx.TransportError) as exc:
+                last_exc = exc
+                if attempt + 1 < attempts:
+                    backoff = 0.6 * (2 ** attempt)
+                    logger.warning(
+                        "Retrying safe MyDoc GET request",
+                        extra={"extra_data": {"path": clean_path, "attempt": attempt + 1, "backoff_sec": backoff}},
+                    )
+                    await asyncio.sleep(backoff)
+                    continue
+                if isinstance(exc, (httpx.TimeoutException, httpx.TransportError)):
+                    raise MyDocUpstreamError("Не удалось подключиться к серверу MyDoc. Проверьте сеть и попробуйте снова.") from exc
+                raise
+
+        if last_exc:
+            raise last_exc
+        raise MyDocUpstreamError()
+
+    async def get(
+        self,
+        path: str,
+        params: Optional[dict[str, Any]] = None,
+        *,
+        use_cache: bool = False,
+        cache_ttl_sec: Optional[int] = None,
+    ) -> MyDocEnvelope:
+        return await self.request("GET", path, params=params, use_cache=use_cache, cache_ttl_sec=cache_ttl_sec)
+
+    async def post(self, path: str, json_body: dict[str, Any]) -> MyDocEnvelope:
+        return await self.request("POST", path, json_body=json_body, use_cache=False)
+
+    async def delete(self, path: str, params: Optional[dict[str, Any]] = None) -> MyDocEnvelope:
+        return await self.request("DELETE", path, params=params, use_cache=False)
+
+    async def patch(self, path: str, json_body: dict[str, Any]) -> MyDocEnvelope:
+        return await self.request("PATCH", path, json_body=json_body, use_cache=False)
+
+
+_shared_client: Optional[MyDocClient] = None
+
+
+def get_mydoc_client() -> MyDocClient:
+    global _shared_client
+    if _shared_client is None:
+        _shared_client = MyDocClient()
+    return _shared_client

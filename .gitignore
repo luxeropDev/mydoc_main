@@ -1,0 +1,39 @@
+# Environment & secrets (NEVER commit!)
+.env
+.env.local
+.env.*.local
+backend/.env
+mobile/.env
+
+# Local runtime demo storage
+backend/data/*.json
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.coverage
+
+# Node / Expo / React Native
+node_modules/
+.expo/
+.expo-shared/
+dist/
+web-build/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+metro-health-check*
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

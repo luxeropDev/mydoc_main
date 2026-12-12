@@ -1,0 +1,541 @@
+from typing import Any, Optional
+from fastapi import APIRouter, Depends, Query
+
+from app.core.exceptions import MyDocNotFoundError
+from app.integrations.mydoc_client import MyDocClient, get_mydoc_client
+from app.schemas.booking import (
+    CreateAppointmentRequest,
+    CreatePatientRequest,
+    RescheduleAppointmentRequest,
+)
+from app.utils.privacy import mask_iin
+from app.utils.time_utils import ts_to_almaty_date, ts_to_almaty_datetime, ts_to_almaty_time
+
+router = APIRouter(tags=["MyDoc API Proxy"])
+
+JOURNAL_STATUS_LABELS: dict[int, str] = {
+    1: "Ожидание",
+    2: "Пришёл",
+    3: "Не пришёл",
+    4: "Подтвердил",
+    5: "Есть предоплата",
+}
+
+
+def _normalize_journal_item(
+    item: dict[str, Any],
+    *,
+    service_map: Optional[dict[int, str]] = None,
+    user_map: Optional[dict[int, str]] = None,
+) -> dict[str, Any]:
+    raw_status = item.get("status")
+    status_int = int(raw_status) if raw_status is not None and str(raw_status).isdigit() else 1
+    reg_from = item.get("reg_from") if "reg_from" in item else item.get("reg_from ")
+
+    details = item.get("details") if isinstance(item.get("details"), list) else []
+    enriched_details = []
+    for d in details:
+        if not isinstance(d, dict):
+            continue
+        sid = d.get("service_id")
+        sname = service_map.get(int(sid)) if (service_map and sid is not None) else None
+        enriched_details.append({**d, "service_name": sname})
+
+    master_id = item.get("master_id")
+    doctor_name = user_map.get(int(master_id)) if (user_map and master_id is not None) else None
+
+    return {
+        "id": item.get("id"),
+        "patient_id": item.get("patient_id"),
+        "branch_id": item.get("branch_id"),
+        "master_id": master_id,
+        "doctor_name": doctor_name,
+        "day": ts_to_almaty_date(item.get("day")),
+        "day_ts": item.get("day"),
+        "time_from": ts_to_almaty_time(item.get("timefrom")),
+        "time_to": ts_to_almaty_time(item.get("timeto")),
+        "dateadd": ts_to_almaty_datetime(item.get("dateadd")),
+        "status": status_int,
+        "status_label": JOURNAL_STATUS_LABELS.get(status_int, f"Статус {status_int}"),
+        "rec_status": item.get("rec_status", 1),
+        "send_notice": item.get("send_notice", 0),
+        "comment": item.get("comment"),
+        "reg_from": reg_from,
+        "last_update_time": item.get("last_update_time"),
+        "details": enriched_details,
+        "source_system": "mydoc",
+    }
+
+
+def _sanitize_patient(item: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": item.get("id"),
+        "branch_id": item.get("branch_id"),
+        "fio": item.get("fio") or "Без имени",
+        "dob": item.get("dob"),
+        "sex": item.get("sex"),
+        "phone": item.get("phone"),
+        "iin_masked": mask_iin(item.get("iin")),
+        "resident": item.get("resident"),
+        "online_access": item.get("online_access", 1),
+        "send_notice": item.get("send_notice", 1),
+        "last_update_time": item.get("last_update_time"),
+        "source_system": "mydoc",
+    }
+
+
+async def _load_branch_maps(
+    client: MyDocClient, branch_id: Optional[int]
+) -> tuple[dict[int, str], dict[int, str]]:
+    service_map: dict[int, str] = {}
+    user_map: dict[int, str] = {}
+    if not branch_id:
+        return service_map, user_map
+    try:
+        svc_env = await client.get("services", {"branch_id": branch_id, "limit": 100}, use_cache=True)
+        if isinstance(svc_env.data, list):
+            for s in svc_env.data:
+                if isinstance(s, dict) and s.get("id"):
+                    service_map[int(s["id"])] = str(s.get("name") or "")
+    except Exception:
+        pass
+    try:
+        usr_env = await client.get("users", {"branch_id": branch_id, "limit": 100}, use_cache=True)
+        if isinstance(usr_env.data, list):
+            for u in usr_env.data:
+                if isinstance(u, dict) and u.get("id"):
+                    user_map[int(u["id"])] = str(u.get("fullname") or u.get("username") or "")
+    except Exception:
+        pass
+    return service_map, user_map
+
+
+@router.get("/branches")
+async def list_branches(
+    name: Optional[str] = None,
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=50, ge=1, le=100),
+    client: MyDocClient = Depends(get_mydoc_client),
+) -> dict:
+    env = await client.get("branches", {"name": name, "page": page, "limit": limit}, use_cache=True)
+    return {"data": env.data or [], "pagination": env.pagination, "source_system": "mydoc"}
+
+
+@router.get("/branches/{branch_id}")
+async def get_branch(
+    branch_id: int,
+    client: MyDocClient = Depends(get_mydoc_client),
+) -> dict:
+    env = await client.get(f"branches/{branch_id}", use_cache=True)
+    return {"data": env.data, "source_system": "mydoc"}
+
+
+@router.get("/meta/countries")
+async def list_countries(
+    code: Optional[str] = None,
+    client: MyDocClient = Depends(get_mydoc_client),
+) -> dict:
+    env = await client.get("countries", {"code": code, "limit": 100}, use_cache=True, cache_ttl_sec=600)
+    return {"data": env.data or [], "pagination": env.pagination, "source_system": "mydoc"}
+
+
+@router.get("/meta/patient-sources")
+async def list_patient_sources(
+    client: MyDocClient = Depends(get_mydoc_client),
+) -> dict:
+    env = await client.get("patientsources", {"limit": 100}, use_cache=True, cache_ttl_sec=300)
+    return {"data": env.data or [], "pagination": env.pagination, "source_system": "mydoc"}
+
+
+@router.get("/service-categories")
+async def list_service_categories(
+    branch_id: Optional[int] = None,
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=100, ge=1, le=100),
+    client: MyDocClient = Depends(get_mydoc_client),
+) -> dict:
+    env = await client.get(
+        "servicecategories",
+        {"branch_id": branch_id, "page": page, "limit": limit},
+        use_cache=True,
+    )
+    return {"data": env.data or [], "pagination": env.pagination, "source_system": "mydoc"}
+
+
+@router.get("/services")
+async def list_services(
+    branch_id: Optional[int] = None,
+    cat_id: Optional[int] = None,
+    name: Optional[str] = None,
+    status: int = Query(default=1),
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=100, ge=1, le=100),
+    client: MyDocClient = Depends(get_mydoc_client),
+) -> dict:
+    env = await client.get(
+        "services",
+        {
+            "branch_id": branch_id,
+            "cat_id": cat_id,
+            "name": name,
+            "status": status,
+            "page": page,
+            "limit": limit,
+        },
+        use_cache=True,
+    )
+    return {"data": env.data or [], "pagination": env.pagination, "source_system": "mydoc"}
+
+
+@router.get("/booking/services")
+async def get_booking_services(
+    branch_id: int = Query(..., gt=0),
+    service_ids: Optional[str] = None,
+    staff_id: Optional[int] = None,
+    client: MyDocClient = Depends(get_mydoc_client),
+) -> dict:
+    env = await client.get(
+        "bookingservices",
+        {"branch_id": branch_id, "service_ids": service_ids, "staff_id": staff_id},
+        use_cache=True,
+        cache_ttl_sec=60,
+    )
+    data = env.data if isinstance(env.data, dict) else {"categories": [], "services": []}
+    return {
+        "data": {
+            "categories": data.get("categories") or [],
+            "services": data.get("services") or [],
+        },
+        "source_system": "mydoc",
+    }
+
+
+@router.get("/booking/staff")
+async def get_booking_staff(
+    branch_id: int = Query(..., gt=0),
+    service_ids: Optional[str] = None,
+    client: MyDocClient = Depends(get_mydoc_client),
+) -> dict:
+    env = await client.get(
+        "bookingstaff",
+        {"branch_id": branch_id, "service_ids": service_ids},
+        use_cache=True,
+        cache_ttl_sec=60,
+    )
+    return {"data": env.data if isinstance(env.data, list) else [], "source_system": "mydoc"}
+
+
+@router.get("/booking/availability")
+async def get_booking_availability(
+    branch_id: int = Query(..., gt=0),
+    service_ids: str = Query(..., min_length=1),
+    staff_id: int = Query(..., gt=0),
+    datetime: Optional[str] = None,
+    client: MyDocClient = Depends(get_mydoc_client),
+) -> dict:
+    env = await client.get(
+        "bookingavailability",
+        {
+            "branch_id": branch_id,
+            "service_ids": service_ids,
+            "staff_id": staff_id,
+            "datetime": datetime,
+        },
+        use_cache=False,
+    )
+    return {"data": env.data, "source_system": "mydoc"}
+
+
+@router.post("/appointments")
+async def create_appointment(
+    body: CreateAppointmentRequest,
+    client: MyDocClient = Depends(get_mydoc_client),
+) -> dict:
+    payload = body.to_mydoc_payload()
+    env = await client.post("appointments", json_body=payload)
+    # Invalidate booking availability/services cache slightly so fresh slots are fetched
+    client.invalidate_cache("bookingservices")
+    return {"data": env.data, "source_system": "mydoc"}
+
+
+@router.delete("/appointments/{appointment_id}")
+async def cancel_appointment(
+    appointment_id: int,
+    branch_id: Optional[int] = None,
+    calling_res: Optional[int] = None,
+    comment: Optional[str] = Query(default=None, max_length=255),
+    client: MyDocClient = Depends(get_mydoc_client),
+) -> dict:
+    env = await client.delete(
+        f"appointments/{appointment_id}",
+        params={"branch_id": branch_id, "calling_res": calling_res, "comment": comment},
+    )
+    client.invalidate_cache("bookingservices")
+    return {"data": env.data, "source_system": "mydoc"}
+
+
+@router.patch("/appointments/{appointment_id}")
+async def reschedule_appointment(
+    appointment_id: int,
+    body: RescheduleAppointmentRequest,
+    client: MyDocClient = Depends(get_mydoc_client),
+) -> dict:
+    env = await client.patch(f"appointments/{appointment_id}", json_body=body.model_dump())
+    client.invalidate_cache("bookingservices")
+    return {"data": env.data, "source_system": "mydoc"}
+
+
+@router.get("/journal")
+async def list_journal(
+    branch_id: Optional[int] = None,
+    patient_id: Optional[int] = None,
+    master_id: Optional[int] = None,
+    status: Optional[int] = None,
+    rec_status: int = Query(default=1),
+    day: Optional[str] = None,
+    cursor: Optional[str] = None,
+    client: MyDocClient = Depends(get_mydoc_client),
+) -> dict:
+    env = await client.get(
+        "journal",
+        {
+            "branch_id": branch_id,
+            "patient_id": patient_id,
+            "master_id": master_id,
+            "status": status,
+            "rec_status": rec_status,
+            "day": day,
+            "cursor": cursor,
+        },
+        use_cache=False,
+    )
+    raw_items = env.data if isinstance(env.data, list) else []
+    service_map, user_map = await _load_branch_maps(client, branch_id)
+    normalized = [
+        _normalize_journal_item(item, service_map=service_map, user_map=user_map)
+        for item in raw_items
+        if isinstance(item, dict)
+    ]
+    return {"data": normalized, "pagination": env.pagination, "source_system": "mydoc"}
+
+
+@router.get("/patients")
+async def list_patients(
+    branch_id: Optional[int] = None,
+    id: Optional[int] = None,
+    fio: Optional[str] = None,
+    phone: Optional[str] = None,
+    iin: Optional[str] = None,
+    cursor: Optional[str] = None,
+    limit: int = Query(default=30, ge=1, le=100),
+    client: MyDocClient = Depends(get_mydoc_client),
+) -> dict:
+    env = await client.get(
+        "patients",
+        {
+            "branch_id": branch_id,
+            "id": id,
+            "fio": fio,
+            "phone": phone,
+            "iin": iin,
+            "cursor": cursor,
+            "limit": limit,
+        },
+        use_cache=False,
+    )
+    raw_items = env.data if isinstance(env.data, list) else []
+    sanitized = [_sanitize_patient(p) for p in raw_items if isinstance(p, dict)]
+    return {"data": sanitized, "pagination": env.pagination, "source_system": "mydoc"}
+
+
+@router.post("/patients")
+async def create_patient(
+    body: CreatePatientRequest,
+    client: MyDocClient = Depends(get_mydoc_client),
+) -> dict:
+    env = await client.post("patients", json_body=body.model_dump(exclude_none=True))
+    return {"data": env.data, "source_system": "mydoc"}
+
+
+@router.get("/patient-seeing")
+async def list_patient_seeing(
+    branch_id: Optional[int] = None,
+    patient_id: Optional[int] = None,
+    user_id: Optional[int] = None,
+    cursor: Optional[str] = None,
+    limit: int = Query(default=30, ge=1, le=100),
+    client: MyDocClient = Depends(get_mydoc_client),
+) -> dict:
+    """Strictly passes status=1 per organizer instruction. Gracefully handles 404 if disabled on test subscriber."""
+    try:
+        env = await client.get(
+            "patient-seeing",
+            {
+                "branch_id": branch_id,
+                "patient_id": patient_id,
+                "user_id": user_id,
+                "status": 1,
+                "cursor": cursor,
+                "limit": limit,
+            },
+            use_cache=False,
+        )
+    except MyDocNotFoundError as exc:
+        return {
+            "data": [],
+            "pagination": None,
+            "source_system": "mydoc",
+            "api_available": False,
+            "notice": exc.message,
+        }
+
+    raw_items = env.data if isinstance(env.data, list) else []
+    normalized = []
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        if int(item.get("status", 0)) != 1:
+            continue
+        normalized.append(
+            {
+                "id": item.get("id"),
+                "patient_id": item.get("patient_id"),
+                "user_id": item.get("user_id"),
+                "branch_id": item.get("branch_id"),
+                "status": 1,
+                "create_date": ts_to_almaty_datetime(item.get("create_date")),
+                "last_update_time": item.get("last_update_time"),
+                "details": item.get("details") if isinstance(item.get("details"), list) else [],
+                "source_system": "mydoc",
+            }
+        )
+    return {
+        "data": normalized,
+        "pagination": env.pagination,
+        "source_system": "mydoc",
+        "api_available": True,
+    }
+
+
+@router.get("/doctor/staff")
+async def list_doctor_staff(
+    branch_id: int = Query(..., gt=0),
+    client: MyDocClient = Depends(get_mydoc_client),
+) -> dict:
+    users_env = await client.get("users", {"branch_id": branch_id, "limit": 100}, use_cache=True)
+    pos_env = await client.get("positions", {"branch_id": branch_id, "limit": 100}, use_cache=True)
+    up_env = await client.get("userpositions", {"branch_id": branch_id, "limit": 100}, use_cache=True)
+
+    positions_map: dict[str, str] = {}
+    for p in (pos_env.data or []):
+        if isinstance(p, dict) and p.get("id") is not None:
+            positions_map[str(p["id"])] = str(p.get("name") or "")
+
+    user_pos_map: dict[int, list[str]] = {}
+    for up in (up_env.data or []):
+        if isinstance(up, dict) and up.get("user_id") is not None:
+            uid = int(up["user_id"])
+            pname = positions_map.get(str(up.get("pos_id")))
+            if pname:
+                user_pos_map.setdefault(uid, []).append(pname)
+
+    staff = []
+    for u in (users_env.data or []):
+        if not isinstance(u, dict) or not u.get("id"):
+            continue
+        uid = int(u["id"])
+        staff.append(
+            {
+                "id": uid,
+                "fullname": u.get("fullname") or u.get("username") or f"Врач #{uid}",
+                "username": u.get("username"),
+                "positions": user_pos_map.get(uid, []),
+                "branch_id": branch_id,
+            }
+        )
+
+    return {"data": staff, "source_system": "mydoc"}
+
+
+@router.get("/doctor/schedule")
+async def get_doctor_schedule(
+    branch_id: int = Query(..., gt=0),
+    master_id: Optional[int] = None,
+    day: Optional[str] = None,
+    client: MyDocClient = Depends(get_mydoc_client),
+) -> dict:
+    journal_env = await client.get(
+        "journal",
+        {
+            "branch_id": branch_id,
+            "master_id": master_id,
+            "day": day,
+            "rec_status": 1,
+        },
+        use_cache=False,
+    )
+    worktime_items: list[dict[str, Any]] = []
+    try:
+        wt_env = await client.get(
+            "worktime",
+            {"branch_id": branch_id, "user_id": master_id, "limit": 50},
+            use_cache=True,
+            cache_ttl_sec=60,
+        )
+        for wt in (wt_env.data or []):
+            if not isinstance(wt, dict):
+                continue
+            worktime_items.append(
+                {
+                    "id": wt.get("id"),
+                    "branch_id": wt.get("branch_id"),
+                    "user_id": wt.get("user_id"),
+                    "doc_id": wt.get("doc_id"),
+                    "day": ts_to_almaty_date(wt.get("day")),
+                    "time_from": ts_to_almaty_time(wt.get("time_from")),
+                    "time_to": ts_to_almaty_time(wt.get("time_to")),
+                    "is_staff": wt.get("is_staff"),
+                }
+            )
+    except Exception:
+        worktime_items = []
+
+    service_map, user_map = await _load_branch_maps(client, branch_id)
+    appointments = [
+        _normalize_journal_item(item, service_map=service_map, user_map=user_map)
+        for item in (journal_env.data or [])
+        if isinstance(item, dict)
+    ]
+
+    return {
+        "data": {
+            "appointments": appointments,
+            "worktime": worktime_items,
+        },
+        "source_system": "mydoc",
+    }
+
+
+@router.get("/payments/checks")
+async def list_payment_checks(
+    branch_id: Optional[int] = None,
+    patient_id: Optional[int] = None,
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+    client: MyDocClient = Depends(get_mydoc_client),
+) -> dict:
+    """Read-only payment checks from MyDoc (Kaspi/WebKassa integration info only)."""
+    try:
+        env = await client.get(
+            "paymentchecks",
+            {"branch_id": branch_id, "patient_id": patient_id, "status": 1, "page": page, "limit": limit},
+            use_cache=False,
+        )
+        items = env.data if isinstance(env.data, list) else []
+    except MyDocNotFoundError:
+        items = []
+    return {
+        "data": items,
+        "source_system": "mydoc",
+        "integrations_notice": "Оплата проводится через действующие интеграции MyDoc (Kaspi / WebKassa). Онлайн-списание в мобильном приложении не имитируется.",
+    }
