@@ -41,24 +41,24 @@ MyDoc — Connected Care runs from a single React Native / Expo codebase on both
 
 | Screen | Expo Router Route | Target Screenshot Path |
 |---|---|---|
-| **Patient Home** | [`mobile/app/(patient)/(tabs)/home.tsx`](mobile/app/(patient)/(tabs)/home.tsx) | `assets/screenshots/android/patient-home.png` · `assets/screenshots/ios/patient-home.png` |
-| **Branch & Service Selection** | [`mobile/app/(patient)/(tabs)/booking.tsx`](mobile/app/(patient)/(tabs)/booking.tsx) | `assets/screenshots/android/service-selection.png` · `assets/screenshots/ios/service-selection.png` |
-| **Doctor Selection** | [`mobile/app/(patient)/booking-doctors.tsx`](mobile/app/(patient)/booking-doctors.tsx) | `assets/screenshots/android/doctor-selection.png` · `assets/screenshots/ios/doctor-selection.png` |
-| **Available Time Slots** | [`mobile/app/(patient)/booking-slots.tsx`](mobile/app/(patient)/booking-slots.tsx) | `assets/screenshots/android/booking-flow.png` · `assets/screenshots/ios/booking-flow.png` |
-| **Booking Confirmation** | [`mobile/app/(patient)/booking-confirm.tsx`](mobile/app/(patient)/booking-confirm.tsx) | `assets/screenshots/android/booking-confirmation.png` · `assets/screenshots/ios/booking-confirmation.png` |
-| **Medical History & Exams** | [`mobile/app/(patient)/(tabs)/history.tsx`](mobile/app/(patient)/(tabs)/history.tsx) | `assets/screenshots/android/patient-history.png` · `assets/screenshots/ios/patient-history.png` |
-| **Smart Visit Questionnaire** | [`mobile/app/(patient)/smart-visit-form.tsx`](mobile/app/(patient)/smart-visit-form.tsx) | `assets/screenshots/android/smart-visit.png` · `assets/screenshots/ios/smart-visit.png` |
+| **Patient Home** | [`mobile/app/(patient)/(tabs)/home.tsx`](<mobile/app/(patient)/(tabs)/home.tsx>) | `assets/screenshots/android/patient-home.png` · `assets/screenshots/ios/patient-home.png` |
+| **Branch & Service Selection** | [`mobile/app/(patient)/(tabs)/booking.tsx`](<mobile/app/(patient)/(tabs)/booking.tsx>) | `assets/screenshots/android/service-selection.png` · `assets/screenshots/ios/service-selection.png` |
+| **Doctor Selection** | [`mobile/app/(patient)/booking-doctors.tsx`](<mobile/app/(patient)/booking-doctors.tsx>) | `assets/screenshots/android/doctor-selection.png` · `assets/screenshots/ios/doctor-selection.png` |
+| **Available Time Slots** | [`mobile/app/(patient)/booking-slots.tsx`](<mobile/app/(patient)/booking-slots.tsx>) | `assets/screenshots/android/booking-flow.png` · `assets/screenshots/ios/booking-flow.png` |
+| **Booking Confirmation** | [`mobile/app/(patient)/booking-confirm.tsx`](<mobile/app/(patient)/booking-confirm.tsx>) | `assets/screenshots/android/booking-confirmation.png` · `assets/screenshots/ios/booking-confirmation.png` |
+| **Medical History & Exams** | [`mobile/app/(patient)/(tabs)/history.tsx`](<mobile/app/(patient)/(tabs)/history.tsx>) | `assets/screenshots/android/patient-history.png` · `assets/screenshots/ios/patient-history.png` |
+| **Smart Visit Questionnaire** | [`mobile/app/(patient)/smart-visit-form.tsx`](<mobile/app/(patient)/smart-visit-form.tsx>) | `assets/screenshots/android/smart-visit.png` · `assets/screenshots/ios/smart-visit.png` |
 
 ### Doctor Experience (Implemented Screens)
 
 | Screen | Expo Router Route | Target Screenshot Path |
 |---|---|---|
-| **Doctor Schedule & Dashboard** | [`mobile/app/(doctor)/(tabs)/schedule.tsx`](mobile/app/(doctor)/(tabs)/schedule.tsx) | `assets/screenshots/android/doctor-schedule.png` · `assets/screenshots/ios/doctor-schedule.png` |
-| **Patient Directory** | [`mobile/app/(doctor)/(tabs)/patients.tsx`](mobile/app/(doctor)/(tabs)/patients.tsx) | `assets/screenshots/android/doctor-patients.png` · `assets/screenshots/ios/doctor-patients.png` |
-| **Patient Card & History** | [`mobile/app/(doctor)/patient-card.tsx`](mobile/app/(doctor)/patient-card.tsx) | `assets/screenshots/android/patient-card.png` · `assets/screenshots/ios/patient-card.png` |
-| **Smart Visit Brief** | [`mobile/app/(doctor)/smart-visit-brief.tsx`](mobile/app/(doctor)/smart-visit-brief.tsx) | `assets/screenshots/android/smart-visit-brief.png` · `assets/screenshots/ios/smart-visit-brief.png` |
-| **Local Protocol Editor** | [`mobile/app/(doctor)/protocol-editor.tsx`](mobile/app/(doctor)/protocol-editor.tsx) | `assets/screenshots/android/protocol-editor.png` · `assets/screenshots/ios/protocol-editor.png` |
-| **Protocol Preview** | [`mobile/app/(doctor)/protocol-preview.tsx`](mobile/app/(doctor)/protocol-preview.tsx) | `assets/screenshots/android/protocol-preview.png` · `assets/screenshots/ios/protocol-preview.png` |
+| **Doctor Schedule & Dashboard** | [`mobile/app/(doctor)/(tabs)/schedule.tsx`](<mobile/app/(doctor)/(tabs)/schedule.tsx>) | `assets/screenshots/android/doctor-schedule.png` · `assets/screenshots/ios/doctor-schedule.png` |
+| **Patient Directory** | [`mobile/app/(doctor)/(tabs)/patients.tsx`](<mobile/app/(doctor)/(tabs)/patients.tsx>) | `assets/screenshots/android/doctor-patients.png` · `assets/screenshots/ios/doctor-patients.png` |
+| **Patient Card & History** | [`mobile/app/(doctor)/patient-card.tsx`](<mobile/app/(doctor)/patient-card.tsx>) | `assets/screenshots/android/patient-card.png` · `assets/screenshots/ios/patient-card.png` |
+| **Smart Visit Brief** | [`mobile/app/(doctor)/smart-visit-brief.tsx`](<mobile/app/(doctor)/smart-visit-brief.tsx>) | `assets/screenshots/android/smart-visit-brief.png` · `assets/screenshots/ios/smart-visit-brief.png` |
+| **Local Protocol Editor** | [`mobile/app/(doctor)/protocol-editor.tsx`](<mobile/app/(doctor)/protocol-editor.tsx>) | `assets/screenshots/android/protocol-editor.png` · `assets/screenshots/ios/protocol-editor.png` |
+| **Protocol Preview** | [`mobile/app/(doctor)/protocol-preview.tsx`](<mobile/app/(doctor)/protocol-preview.tsx>) | `assets/screenshots/android/protocol-preview.png` · `assets/screenshots/ios/protocol-preview.png` |
 
 ### Android & iOS
 
