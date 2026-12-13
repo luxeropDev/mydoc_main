@@ -37,8 +37,8 @@ async def list_smart_visits(
         doctor_id=doctor_id,
         appointment_id=appointment_id,
     )
-    if session.allowed_branch_ids:
-        items = [r for r in items if r.branch_id in session.allowed_branch_ids]
+    allowed = set(session.allowed_branch_ids)
+    items = [r for r in items if r.branch_id in allowed]
     if session.role == "patient":
         items = [r for r in items if r.patient_id == effective_patient_id]
     return items
