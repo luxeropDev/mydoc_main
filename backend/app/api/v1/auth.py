@@ -1,6 +1,8 @@
-from fastapi import APIRouter, Depends
+from typing import Optional
+from fastapi import APIRouter, Depends, Header
 
 from app.core.config import get_settings
+from app.core.security import SessionContext, get_current_session, revoke_session_token
 from app.integrations.mydoc_client import MyDocClient, get_mydoc_client
 from app.schemas.auth import DemoLoginRequest, DemoSessionResponse
 from app.services.auth_service import perform_demo_login
@@ -39,3 +41,18 @@ async def demo_login(
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> DemoSessionResponse:
     return await perform_demo_login(body, client)
+
+
+@router.get("/me", response_model=SessionContext)
+async def get_me(session: SessionContext = Depends(get_current_session)) -> SessionContext:
+    return session
+
+
+@router.post("/logout")
+async def logout(
+    authorization: Optional[str] = Header(default=None),
+    _session: SessionContext = Depends(get_current_session),
+) -> dict:
+    if authorization:
+        revoke_session_token(authorization)
+    return {"ok": True, "message": "Сессия завершена."}
