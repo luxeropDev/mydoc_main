@@ -130,6 +130,41 @@ async def _load_branch_maps(
     return service_map, user_map
 
 
+def _sanitize_review(item: dict[str, Any], role: str) -> dict[str, Any]:
+    """Removes personal patient identifiers from public/clinic review items."""
+    blocked_keys = {
+        "phone",
+        "cl_phone",
+        "patient_phone",
+        "iin",
+        "cl_iin",
+        "patient_iin",
+        "dob",
+        "cl_dob",
+        "passport",
+        "cl_passport",
+        "email",
+        "address",
+        "rec_address",
+    }
+    if role == "patient":
+        blocked_keys.update({"patient_id", "patient_fio", "client_fio", "fio"})
+    return {k: v for k, v in item.items() if k.lower() not in blocked_keys}
+
+
+def _filter_allowed_branches(items: list[Any], allowed_branch_ids: list[int]) -> list[dict[str, Any]]:
+    allowed = set(allowed_branch_ids)
+    result: list[dict[str, Any]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        item_branch = item.get("branch_id")
+        if item_branch is not None and int(item_branch) not in allowed:
+            continue
+        result.append(item)
+    return result
+
+
 @router.get("/branches")
 async def list_branches(
     name: Optional[str] = None,
@@ -138,10 +173,11 @@ async def list_branches(
     session: SessionContext = Depends(get_current_session),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
+    assert_branch_access(session, None)
     env = await client.get("branches", {"name": name, "page": page, "limit": limit}, use_cache=True)
     items = env.data if isinstance(env.data, list) else []
-    if session.allowed_branch_ids:
-        items = [b for b in items if isinstance(b, dict) and b.get("id") in session.allowed_branch_ids]
+    allowed = set(session.allowed_branch_ids)
+    items = [b for b in items if isinstance(b, dict) and b.get("id") in allowed]
     return {"data": items, "pagination": env.pagination, "source_system": "mydoc"}
 
 
@@ -290,9 +326,23 @@ async def create_appointment(
     session: SessionContext = Depends(get_current_session),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
-    assert_branch_access(session, body.branch_id)
-    if body.cl_id is not None:
-        assert_patient_access(session, body.cl_id)
+    assert_branch_access(session, body.branch_id, require_branch=True)
+    if session.role == "patient":
+        if body.has_scenario_b_fields:
+            raise AppError(
+                "Пациент может оформлять запись только на собственный привязанный профиль. Передача персональных данных другого лица запрещена.",
+                status_code=403,
+                code="FORBIDDEN_PATIENT_DATA",
+            )
+        effective_patient_id = assert_patient_access(session, body.cl_id)
+        body = body.model_copy(update={"cl_id": effective_patient_id})
+    else:
+        if body.cl_id is None and not body.has_scenario_b_fields:
+            raise AppError(
+                "Укажите идентификатор пациента (cl_id) или заполните обязательные данные нового пациента.",
+                status_code=422,
+                code="VALIDATION_ERROR",
+            )
     payload = body.to_mydoc_payload()
     env = await client.post("appointments", json_body=payload)
     client.invalidate_cache("bookingservices")
@@ -319,10 +369,12 @@ async def _assert_patient_owns_appointment(
         use_cache=False,
     )
     items = journal_env.data if isinstance(journal_env.data, list) else []
+    allowed_branches = set(session.allowed_branch_ids)
     owns = any(
         isinstance(item, dict)
         and item.get("id") == appointment_id
         and item.get("patient_id") == effective_patient_id
+        and (item.get("branch_id") is None or int(item["branch_id"]) in allowed_branches)
         for item in items
     )
     if not owns:
@@ -420,11 +472,14 @@ async def list_journal(
         },
         use_cache=False,
     )
-    raw_items = env.data if isinstance(env.data, list) else []
+    raw_items = _filter_allowed_branches(
+        env.data if isinstance(env.data, list) else [],
+        session.allowed_branch_ids,
+    )
     if session.role == "patient":
         raw_items = [
             item for item in raw_items
-            if isinstance(item, dict) and item.get("patient_id") == effective_patient_id
+            if item.get("patient_id") == effective_patient_id
         ]
     service_map, user_map = await _load_branch_maps(client, branch_id) if raw_items else ({}, {})
     normalized = [
@@ -461,8 +516,11 @@ async def list_patients(
         },
         use_cache=False,
     )
-    raw_items = env.data if isinstance(env.data, list) else []
-    sanitized = [_sanitize_patient(p) for p in raw_items if isinstance(p, dict)]
+    raw_items = _filter_allowed_branches(
+        env.data if isinstance(env.data, list) else [],
+        session.allowed_branch_ids,
+    )
+    sanitized = [_sanitize_patient(p) for p in raw_items]
     return {"data": sanitized, "pagination": env.pagination, "source_system": "mydoc"}
 
 
@@ -514,11 +572,14 @@ async def list_patient_seeing(
             "notice": exc.message,
         }
 
-    raw_items = env.data if isinstance(env.data, list) else []
+    raw_items = _filter_allowed_branches(
+        env.data if isinstance(env.data, list) else [],
+        session.allowed_branch_ids,
+    )
     if session.role == "patient":
         raw_items = [
             item for item in raw_items
-            if isinstance(item, dict) and item.get("patient_id") == effective_patient_id
+            if item.get("patient_id") == effective_patient_id
         ]
     normalized = []
     for item in raw_items:
@@ -675,12 +736,14 @@ async def list_payment_checks(
             },
             use_cache=False,
         )
-        items = env.data if isinstance(env.data, list) else []
+        items = _filter_allowed_branches(
+            env.data if isinstance(env.data, list) else [],
+            session.allowed_branch_ids,
+        )
         if session.role == "patient":
             items = [
                 chk for chk in items
-                if isinstance(chk, dict)
-                and (chk.get("patient_id") is None or chk.get("patient_id") == effective_patient_id)
+                if chk.get("patient_id") == effective_patient_id
             ]
     except MyDocNotFoundError:
         items = []
@@ -708,13 +771,11 @@ async def list_reviews(
             use_cache=True,
             cache_ttl_sec=120,
         )
-        items = env.data if isinstance(env.data, list) else []
-        if session.role == "patient":
-            items = [
-                chk for chk in items
-                if isinstance(chk, dict)
-                and (chk.get("patient_id") is None or chk.get("patient_id") == effective_patient_id)
-            ]
+        raw_items = _filter_allowed_branches(
+            env.data if isinstance(env.data, list) else [],
+            session.allowed_branch_ids,
+        )
+        items = [_sanitize_review(rev, session.role) for rev in raw_items]
     except MyDocNotFoundError:
         items = []
     return {"data": items, "source_system": "mydoc"}
