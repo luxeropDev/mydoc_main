@@ -25,6 +25,8 @@ def _reset_singletons() -> None:
 def _reset_global_state(tmp_path, monkeypatch):
     # Never let the test-suite touch the developer's real local medical DB (backend/data/).
     monkeypatch.setenv("LOCAL_STORAGE_DIR", str(tmp_path / "data"))
+    # Mock transports only; the default (false) is asserted in test_release_hardening.py.
+    monkeypatch.setenv("MYDOC_LIVE_WRITES_ENABLED", "true")
     login_throttle.reset()
     get_settings.cache_clear()
     _reset_singletons()

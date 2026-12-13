@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     # "live" = real MyDoc REST API (needs MYDOC_API_TOKEN); "synthetic" = in-process fictional
     # MyDoc (no network, no token, no real patients). PUBLIC_DEMO requires "synthetic".
     mydoc_mode: str = "live"
+    # Safety net: writes to the REAL MyDoc (create/reschedule/cancel appointment, create patient) are
+    # refused unless explicitly enabled. Reads keep working. Synthetic mode is not affected.
+    mydoc_live_writes_enabled: bool = False
 
     # Server & Security
     # Modes: "development" (local), "demo" (hackathon presentation), "production".

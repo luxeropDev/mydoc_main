@@ -201,3 +201,35 @@ def test_synthetic_demo_records_only_for_synthetic_patient(monkeypatch):
     _doc, dh = _login(c, "doctor", "+77015551234", STRONG_DOCTOR_PWD)
     other = c.get("/api/v1/records/lab-results", params={"branch_id": 2, "patient_id": 900002}, headers=dh)
     assert other.status_code == 200 and other.json()["data"] == []
+
+
+def test_live_writes_disabled_by_default_nothing_is_sent(monkeypatch):
+    """Real MyDoc client: POST/PATCH/DELETE are refused before any network I/O unless enabled."""
+    import asyncio
+
+    import httpx
+
+    from app.core.config import Settings
+    from app.core.exceptions import AppError
+    from app.integrations.mydoc_client import MyDocClient
+
+    monkeypatch.delenv("MYDOC_LIVE_WRITES_ENABLED", raising=False)
+    sent = []
+
+    def handler(request):
+        sent.append(request.method)
+        return httpx.Response(200, json={"IsSuccess": True, "Error": None, "Data": [], "Pagination": None})
+
+    s = Settings(_env_file=None, mydoc_api_token="t" * 40)
+    assert s.mydoc_live_writes_enabled is False
+    client = MyDocClient(settings=s, transport=httpx.MockTransport(handler))
+    for call in (lambda: client.post("appointments", {"x": 1}),
+                 lambda: client.patch("appointments/1", {"x": 1}),
+                 lambda: client.delete("appointments/1"),
+                 lambda: client.post("patients", {"x": 1})):
+        with pytest.raises(AppError) as exc:
+            asyncio.run(call())
+        assert exc.value.code == "LIVE_WRITES_DISABLED"
+    assert sent == []  # nothing reached the (mock) MyDoc
+    asyncio.run(client.get("branches"))  # reads still work
+    assert sent == ["GET"]

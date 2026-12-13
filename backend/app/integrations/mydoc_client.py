@@ -5,6 +5,7 @@ import httpx
 
 from app.core.config import Settings, get_settings
 from app.core.exceptions import (
+    AppError,
     MyDocConfigError,
     MyDocRateLimitError,
     MyDocUpstreamError,
@@ -94,6 +95,14 @@ class MyDocClient:
             raise MyDocConfigError()
 
         method_upper = method.upper()
+        if method_upper != "GET" and not self._settings.mydoc_live_writes_enabled:
+            # Nothing is sent: a tester or a demo can never create/change real MIS records by accident.
+            raise AppError(
+                "Запись в реальную МИС MyDoc отключена на этом сервере (MYDOC_LIVE_WRITES_ENABLED=false). "
+                "Для демонстрации используйте синтетический режим.",
+                status_code=403,
+                code="LIVE_WRITES_DISABLED",
+            )
         clean_path = path.lstrip("/")
         clean_params = {k: v for k, v in (params or {}).items() if v is not None}
 
