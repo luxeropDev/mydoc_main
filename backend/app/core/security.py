@@ -70,6 +70,10 @@ def validate_security_config(settings: Optional[Settings] = None) -> None:
     """Fails fast if production security configuration is missing or unsafe."""
     cfg = settings or get_settings()
     if cfg.is_production:
+        if cfg.demo_auth_enabled:
+            raise RuntimeError("Unsafe production security configuration: DEMO_AUTH_ENABLED must not be true in production.")
+        if "*" in cfg.cors_origins_list:
+            raise RuntimeError("Unsafe production security configuration: wildcard CORS is forbidden in production.")
         err = _is_weak_or_insecure_secret(cfg.session_secret, cfg)
         if err:
             raise RuntimeError(f"Unsafe production security configuration: {err}")
