@@ -107,16 +107,9 @@ def create_app() -> FastAPI:
 
     @app.get("/health", tags=["System"])
     async def health() -> dict:
-        s = get_settings()
-        return {
-            "status": "ok",
-            "service": "mydoc-connected-care-bff",
-            "mydoc_configured": s.has_mydoc_token,
-            "demo_auth_enabled": s.demo_auth_effective,
-            "env": s.normalized_env,
-            "ai_enabled": s.ai_enabled,
-            "green_api_configured": s.green_api_configured,
-        }
+        # Public liveness probe (reachable through the HTTPS tunnel): status only.
+        # No environment, configuration flags, secrets, paths or DB content.
+        return {"status": "ok", "service": "mydoc-connected-care-bff"}
 
     app.include_router(auth.router, prefix="/api/v1")
     app.include_router(mydoc.router, prefix="/api/v1")

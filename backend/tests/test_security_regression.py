@@ -82,7 +82,7 @@ def test_production_login_and_quick_demo_blocked(monkeypatch):
         assert r.status_code == 403 and "session_token" not in r.text
     assert c.get("/api/v1/auth/demo-hints").status_code == 404
     assert c.get("/docs").status_code == 404 and c.get("/openapi.json").status_code == 404
-    assert c.get("/health").json()["demo_auth_enabled"] is False
+    assert c.get("/health").json() == {"status": "ok", "service": "mydoc-connected-care-bff"}
 
 
 def test_quick_demo_disabled_by_flag_in_demo_env(monkeypatch):
