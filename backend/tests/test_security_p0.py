@@ -3,7 +3,7 @@ from pathlib import Path
 import httpx
 from fastapi.testclient import TestClient
 
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.core.security import SessionContext, issue_session_token
 from app.integrations.mydoc_client import MyDocClient, get_mydoc_client
 from app.main import create_app
@@ -284,7 +284,11 @@ def test_unauthenticated_requests_denied(tmp_path: Path):
 
 # --- P0.2: Strict Demo Auth Tests ---
 
-def test_demo_auth_strict_validation():
+def test_demo_auth_strict_validation(monkeypatch):
+    # Independent of the developer's backend/.env (a fresh `cp .env.example .env` has other passwords).
+    monkeypatch.setenv("DEMO_PATIENT_PASSWORD", "demo-patient-pass")
+    monkeypatch.setenv("DEMO_DOCTOR_PASSWORD", "demo-doctor-pass")
+    get_settings.cache_clear()
     app = create_app()
     app.dependency_overrides[get_mydoc_client] = _mock_mydoc_client
     client = TestClient(app)
