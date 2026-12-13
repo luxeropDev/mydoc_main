@@ -6,6 +6,7 @@ from app.core.security import (
     SessionContext,
     assert_branch_access,
     assert_patient_access,
+    assert_patient_owns_record,
     get_current_session,
     require_role,
 )
@@ -38,6 +39,8 @@ async def list_smart_visits(
     )
     if session.allowed_branch_ids:
         items = [r for r in items if r.branch_id in session.allowed_branch_ids]
+    if session.role == "patient":
+        items = [r for r in items if r.patient_id == effective_patient_id]
     return items
 
 
@@ -49,12 +52,7 @@ async def get_smart_visit(
 ) -> SmartVisitRecord:
     record = service.get_record(record_id)
     assert_branch_access(session, record.branch_id)
-    if session.role == "patient" and session.patient_id is not None and record.patient_id != session.patient_id:
-        raise AppError(
-            "Доступ к чужой анкете Smart Visit запрещён.",
-            status_code=403,
-            code="FORBIDDEN_PATIENT_DATA",
-        )
+    assert_patient_owns_record(session, record.patient_id, "анкетам Smart Visit")
     return record
 
 
@@ -65,14 +63,9 @@ async def create_smart_visit(
     service: SmartVisitService = Depends(get_smart_visit_service),
 ) -> SmartVisitRecord:
     assert_branch_access(session, body.branch_id)
-    if session.role == "patient" and session.patient_id is not None:
-        if body.patient_id is not None and body.patient_id != session.patient_id:
-            raise AppError(
-                "Нельзя создать анкету Smart Visit от имени другого пациента.",
-                status_code=403,
-                code="FORBIDDEN_PATIENT_DATA",
-            )
-        body = body.model_copy(update={"patient_id": session.patient_id})
+    if session.role == "patient":
+        effective_patient_id = assert_patient_access(session, body.patient_id)
+        body = body.model_copy(update={"patient_id": effective_patient_id})
     return service.create_record(body)
 
 
