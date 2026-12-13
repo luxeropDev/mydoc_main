@@ -6,6 +6,7 @@ from app.core.security import (
     SessionContext,
     assert_branch_access,
     assert_patient_access,
+    assert_patient_owns_record,
     get_current_session,
     require_role,
 )
@@ -37,9 +38,7 @@ async def list_protocols(
     if session.allowed_branch_ids:
         items = [p for p in items if p.branch_id in session.allowed_branch_ids]
     if session.role == "patient":
-        # Patients should only see non-draft protocols or their own records
-        if session.patient_id is not None:
-            items = [p for p in items if p.patient_id == session.patient_id]
+        items = [p for p in items if p.patient_id == effective_patient_id]
     return items
 
 
@@ -51,13 +50,7 @@ async def get_protocol(
 ) -> ProtocolRecord:
     record = service.get_protocol(protocol_id)
     assert_branch_access(session, record.branch_id)
-    if session.role == "patient":
-        if session.patient_id is not None and record.patient_id != session.patient_id:
-            raise AppError(
-                "Доступ к чужому медицинскому протоколу запрещён.",
-                status_code=403,
-                code="FORBIDDEN_PATIENT_DATA",
-            )
+    assert_patient_owns_record(session, record.patient_id, "медицинским протоколам")
     return record
 
 
