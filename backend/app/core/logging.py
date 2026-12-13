@@ -54,6 +54,27 @@ class StructuredFormatter(logging.Formatter):
         return json.dumps(payload, ensure_ascii=False)
 
 
+_SENSITIVE_QUERY_RE = re.compile(
+    r"(?i)([?&](?:phone|iin|fio|cl_phone|cl_iin|cl_name|cl_passport|token|password)=)[^&\s]*"
+)
+
+
+def redact_url(path: str) -> str:
+    """Masks sensitive query parameters (phone, IIN, full name…) in request paths."""
+    return _SENSITIVE_QUERY_RE.sub(r"\1***", path)
+
+
+class AccessLogRedactFilter(logging.Filter):
+    """uvicorn.access logs the full request line, e.g. GET /api/v1/patients?phone=7777...:
+    query values identifying a patient must never reach the logs."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
+            record.args = (*args[:2], redact_url(args[2]), *args[3:])
+        return True
+
+
 def setup_logging() -> None:
     handler = logging.StreamHandler()
     handler.setFormatter(StructuredFormatter())
@@ -61,6 +82,9 @@ def setup_logging() -> None:
     root.handlers.clear()
     root.addHandler(handler)
     root.setLevel(logging.INFO)
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, AccessLogRedactFilter) for f in access.filters):
+        access.addFilter(AccessLogRedactFilter())
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
 
