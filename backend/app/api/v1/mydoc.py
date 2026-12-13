@@ -1,7 +1,7 @@
 from typing import Any, Optional
 from fastapi import APIRouter, Depends, Query
 
-from app.core.exceptions import MyDocBusinessError, MyDocNotFoundError
+from app.core.exceptions import AppError, MyDocBusinessError, MyDocNotFoundError
 from app.core.security import (
     SessionContext,
     assert_branch_access,
@@ -101,7 +101,12 @@ async def _load_branch_maps(
     if not branch_id:
         return service_map, user_map
     try:
-        svc_env = await client.get("services", {"branch_id": branch_id, "limit": 100}, use_cache=True)
+        svc_env = await client.get(
+            "services",
+            {"branch_id": branch_id, "limit": 100},
+            use_cache=True,
+            cache_ttl_sec=600,
+        )
         if isinstance(svc_env.data, list):
             for s in svc_env.data:
                 if isinstance(s, dict) and s.get("id"):
@@ -109,7 +114,13 @@ async def _load_branch_maps(
     except Exception:
         pass
     try:
-        usr_env = await client.get("users", {"branch_id": branch_id, "limit": 100}, use_cache=True)
+        # NOTE: MyDoc API v1.1 GET /users uses 'branche_id' (with 'e'), not 'branch_id'
+        usr_env = await client.get(
+            "users",
+            {"branche_id": branch_id, "limit": 100},
+            use_cache=True,
+            cache_ttl_sec=600,
+        )
         if isinstance(usr_env.data, list):
             for u in usr_env.data:
                 if isinstance(u, dict) and u.get("id"):
@@ -288,6 +299,40 @@ async def create_appointment(
     return {"data": env.data, "source_system": "mydoc"}
 
 
+async def _assert_patient_owns_appointment(
+    session: SessionContext,
+    client: MyDocClient,
+    appointment_id: int,
+    branch_id: Optional[int],
+) -> None:
+    """For patient sessions, verifies that appointment_id belongs to session.patient_id."""
+    if session.role == "doctor":
+        return
+    effective_patient_id = assert_patient_access(session, None)
+    journal_env = await client.get(
+        "journal",
+        {
+            "branch_id": branch_id,
+            "patient_id": effective_patient_id,
+            "rec_status": 1,
+        },
+        use_cache=False,
+    )
+    items = journal_env.data if isinstance(journal_env.data, list) else []
+    owns = any(
+        isinstance(item, dict)
+        and item.get("id") == appointment_id
+        and item.get("patient_id") == effective_patient_id
+        for item in items
+    )
+    if not owns:
+        raise AppError(
+            "Запись не найдена среди ваших записей или доступ к ней запрещён.",
+            status_code=403,
+            code="FORBIDDEN_PATIENT_DATA",
+        )
+
+
 @router.delete("/appointments/{appointment_id}")
 async def cancel_appointment(
     appointment_id: int,
@@ -298,6 +343,7 @@ async def cancel_appointment(
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
     assert_branch_access(session, branch_id)
+    await _assert_patient_owns_appointment(session, client, appointment_id, branch_id)
     env = await client.delete(
         f"appointments/{appointment_id}",
         params={"branch_id": branch_id, "calling_res": calling_res, "comment": comment},
@@ -310,10 +356,39 @@ async def cancel_appointment(
 async def reschedule_appointment(
     appointment_id: int,
     body: RescheduleAppointmentRequest,
-    _session: SessionContext = Depends(get_current_session),
+    session: SessionContext = Depends(get_current_session),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
-    env = await client.patch(f"appointments/{appointment_id}", json_body=body.model_dump())
+    assert_branch_access(session, body.branch_id)
+    await _assert_patient_owns_appointment(session, client, appointment_id, body.branch_id)
+
+    # Verify slot availability if branch_id is provided before sending PATCH
+    if body.branch_id is not None:
+        avail_env = await client.get(
+            "bookingavailability",
+            {
+                "branch_id": body.branch_id,
+                "service_ids": body.service_ids,
+                "staff_id": body.master_id,
+                "datetime": body.day,
+            },
+            use_cache=False,
+        )
+        avail_data = avail_env.data if isinstance(avail_env.data, dict) else {}
+        slots = avail_data.get("slots") if isinstance(avail_data.get("slots"), list) else []
+        available_times = {
+            str(s.get("from_time", "")).strip()
+            for s in slots
+            if isinstance(s, dict) and s.get("from_time")
+        }
+        if available_times and body.time_from not in available_times:
+            raise AppError(
+                "Выбранное время уже занято или недоступно. Выберите другой свободный слот.",
+                status_code=409,
+                code="SLOT_ALREADY_TAKEN",
+            )
+
+    env = await client.patch(f"appointments/{appointment_id}", json_body=body.to_mydoc_payload())
     client.invalidate_cache("bookingservices")
     return {"data": env.data, "source_system": "mydoc"}
 
@@ -346,7 +421,12 @@ async def list_journal(
         use_cache=False,
     )
     raw_items = env.data if isinstance(env.data, list) else []
-    service_map, user_map = await _load_branch_maps(client, branch_id)
+    if session.role == "patient":
+        raw_items = [
+            item for item in raw_items
+            if isinstance(item, dict) and item.get("patient_id") == effective_patient_id
+        ]
+    service_map, user_map = await _load_branch_maps(client, branch_id) if raw_items else ({}, {})
     normalized = [
         _normalize_journal_item(item, service_map=service_map, user_map=user_map)
         for item in raw_items
@@ -435,6 +515,11 @@ async def list_patient_seeing(
         }
 
     raw_items = env.data if isinstance(env.data, list) else []
+    if session.role == "patient":
+        raw_items = [
+            item for item in raw_items
+            if isinstance(item, dict) and item.get("patient_id") == effective_patient_id
+        ]
     normalized = []
     for item in raw_items:
         if not isinstance(item, dict):
@@ -469,7 +554,7 @@ async def list_doctor_staff(
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
     assert_branch_access(session, branch_id)
-    users_env = await client.get("users", {"branch_id": branch_id, "limit": 100}, use_cache=True)
+    users_env = await client.get("users", {"branche_id": branch_id, "limit": 100}, use_cache=True, cache_ttl_sec=600)
     pos_env = await client.get("positions", {"branch_id": branch_id, "limit": 100}, use_cache=True)
     up_env = await client.get("userpositions", {"branch_id": branch_id, "limit": 100}, use_cache=True)
 
@@ -529,7 +614,7 @@ async def get_doctor_schedule(
             "worktime",
             {"branch_id": branch_id, "user_id": master_id, "limit": 50},
             use_cache=True,
-            cache_ttl_sec=60,
+            cache_ttl_sec=120,
         )
         for wt in (wt_env.data or []):
             if not isinstance(wt, dict):
@@ -549,11 +634,12 @@ async def get_doctor_schedule(
     except Exception:
         worktime_items = []
 
-    service_map, user_map = await _load_branch_maps(client, branch_id)
+    raw_appointments = [item for item in (journal_env.data or []) if isinstance(item, dict)]
+    # Skip 2 catalog requests (services + users) when schedule has no appointments
+    service_map, user_map = await _load_branch_maps(client, branch_id) if raw_appointments else ({}, {})
     appointments = [
         _normalize_journal_item(item, service_map=service_map, user_map=user_map)
-        for item in (journal_env.data or [])
-        if isinstance(item, dict)
+        for item in raw_appointments
     ]
 
     return {
@@ -590,6 +676,12 @@ async def list_payment_checks(
             use_cache=False,
         )
         items = env.data if isinstance(env.data, list) else []
+        if session.role == "patient":
+            items = [
+                chk for chk in items
+                if isinstance(chk, dict)
+                and (chk.get("patient_id") is None or chk.get("patient_id") == effective_patient_id)
+            ]
     except MyDocNotFoundError:
         items = []
     return {
@@ -617,6 +709,12 @@ async def list_reviews(
             cache_ttl_sec=120,
         )
         items = env.data if isinstance(env.data, list) else []
+        if session.role == "patient":
+            items = [
+                chk for chk in items
+                if isinstance(chk, dict)
+                and (chk.get("patient_id") is None or chk.get("patient_id") == effective_patient_id)
+            ]
     except MyDocNotFoundError:
         items = []
     return {"data": items, "source_system": "mydoc"}
