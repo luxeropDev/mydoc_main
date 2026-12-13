@@ -228,3 +228,115 @@ def test_fastapi_health_and_demo_login():
     body = r_login.json()
     assert body["demo_mode"] is True
     assert body["role"] == "patient"
+    assert body["session_token"].startswith("mdc1.")
+
+
+# --- 8. Security, RBAC, Session Expiration, Branch Access, Privacy ---
+
+def test_protected_routes_require_auth():
+    app = create_app()
+    client = TestClient(app)
+    assert client.get("/api/v1/branches").status_code == 401
+    assert client.get("/api/v1/protocols").status_code == 401
+    assert client.get("/api/v1/smart-visit").status_code == 401
+    assert client.get("/api/v1/doctor/schedule?branch_id=2").status_code == 401
+    assert client.get("/api/v1/auth/me").status_code == 401
+
+
+def test_rbac_blocks_patient_from_doctor_routes_and_protocol_writes():
+    from app.core.security import SessionContext, issue_session_token
+
+    app = create_app()
+    client = TestClient(app)
+
+    patient_token = issue_session_token(
+        SessionContext(
+            role="patient",
+            display_name="Айгерим",
+            phone_masked="+7 (777) ***-**-88",
+            patient_id=101,
+            allowed_branch_ids=[2],
+            exp=int(time.time()) + 3600,
+        )
+    )
+    headers = {"Authorization": f"Bearer {patient_token}"}
+
+    # Patient cannot access doctor endpoints
+    assert client.get("/api/v1/doctor/schedule?branch_id=2", headers=headers).status_code == 403
+    assert client.get("/api/v1/doctor/staff?branch_id=2", headers=headers).status_code == 403
+    assert client.get("/api/v1/patients?branch_id=2", headers=headers).status_code == 403
+
+    # Patient cannot create a medical protocol
+    r_proto = client.post(
+        "/api/v1/protocols",
+        headers=headers,
+        json={
+            "branch_id": 2,
+            "patient_name": "Айгерим",
+            "doctor_name": "Врач",
+            "visit_date": "2026-12-15",
+            "fields": {},
+        },
+    )
+    assert r_proto.status_code == 403
+
+    # Patient cannot access unauthorized branch
+    assert client.get("/api/v1/protocols?branch_id=999", headers=headers).status_code == 403
+
+    # Patient cannot access another patient's data
+    assert client.get("/api/v1/protocols?branch_id=2&patient_id=999", headers=headers).status_code == 403
+
+
+def test_expired_and_revoked_sessions_rejected():
+    from app.core.security import SessionContext, issue_session_token
+
+    app = create_app()
+    client = TestClient(app)
+
+    expired_token = issue_session_token(
+        SessionContext(
+            role="doctor",
+            display_name="Врач",
+            phone_masked="+7 (701) ***-**-34",
+            allowed_branch_ids=[2],
+            exp=int(time.time()) - 10,
+        )
+    )
+    r_exp = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {expired_token}"})
+    assert r_exp.status_code == 401
+    assert r_exp.json()["code"] == "SESSION_EXPIRED"
+
+    valid_token = issue_session_token(
+        SessionContext(
+            role="doctor",
+            display_name="Врач",
+            phone_masked="+7 (701) ***-**-34",
+            allowed_branch_ids=[2],
+            exp=int(time.time()) + 3600,
+        )
+    )
+    assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {valid_token}"}).status_code == 200
+    assert client.post("/api/v1/auth/logout", headers={"Authorization": f"Bearer {valid_token}"}).status_code == 200
+    r_rev = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {valid_token}"})
+    assert r_rev.status_code == 401
+    assert r_rev.json()["code"] == "SESSION_REVOKED"
+
+
+def test_privacy_masking_and_rate_limit_default():
+    from app.api.v1.mydoc import _sanitize_patient
+    from app.integrations.mydoc_client import _sanitize_log_params
+
+    s = Settings(_env_file=None)
+    assert s.mydoc_rate_limit_interval_sec == 2.0
+
+    sanitized = _sanitize_patient(
+        {"id": 1, "branch_id": 2, "fio": "Иванов И.", "phone": "77771234567", "iin": "920515300123"}
+    )
+    assert "77771234567" not in (sanitized["phone"] or "")
+    assert "920515300123" not in (sanitized["iin_masked"] or "")
+    assert sanitized["phone_masked"] == "+7 (777) ***-**-67"
+
+    logged = _sanitize_log_params({"branch_id": 2, "iin": "920515300123", "phone": "77771234567"})
+    assert logged["branch_id"] == 2
+    assert logged["iin"] == "***"
+    assert logged["phone"] == "***"
