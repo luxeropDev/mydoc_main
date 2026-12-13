@@ -5,7 +5,7 @@ import time
 class SerializedRateLimiter:
     """Centralized request scheduler enforcing a configurable minimum interval between MyDoc API calls."""
 
-    def __init__(self, min_interval_sec: float = 0.35) -> None:
+    def __init__(self, min_interval_sec: float = 2.0) -> None:
         self._min_interval_sec = max(0.0, float(min_interval_sec))
         self._lock = asyncio.Lock()
         self._last_request_monotonic: float = 0.0
