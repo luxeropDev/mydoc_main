@@ -1,6 +1,6 @@
 # Инструкция по проверке и снятию скриншотов на iOS (iPhone + Expo Go)
 
-> Статус проверки iOS: **NOT TESTED** (на Linux невозможно запустить Xcode или iOS Simulator; требуется физический iPhone участника команды).
+> Статус iOS (ревизия 2026-12-13): config — VERIFIED (`expo config`: bundleIdentifier `kz.mydoc.connectedcare`, SDK 58); iOS JS-bundle export — см. `QA_REPORT.md`; iOS Simulator — NOT TESTED (Linux); физический iPhone — **не подтверждено аудитом**: `FINAL_ENGINEERING_AUDIT.md` заявляет проверку на iPhone 8 (14 скриншотов в `assets/screenshots/ios/`), другие документы говорят NOT TESTED. Скриншоты существуют, но их происхождение проверить нельзя.
 
 ## 1. Подготовка компьютера (Backend + Expo)
 
