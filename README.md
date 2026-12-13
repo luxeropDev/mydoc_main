@@ -21,17 +21,15 @@ MedTech Hackathon 2026 | Команда **Without Testing Function**
 
 ## Галерея приложения
 
-Ниже представлены реальные скриншоты мобильного приложения Android (снятые через ADB). Инструкция для снятия скриншотов на физическом iPhone находится в [docs/IOS_TESTING_GUIDE.md](docs/IOS_TESTING_GUIDE.md).
+Реальные скриншоты Android (Waydroid, Expo Go), снятые 2026-12-13 после прохождения сценариев; полный реестр — [docs/README_SCREENSHOTS.md](docs/README_SCREENSHOTS.md). iPhone — [docs/IOS_TESTING_GUIDE.md](docs/IOS_TESTING_GUIDE.md).
 
-### Основные сценарии (Android)
-
-| Главная пациента | Выбор врача и слотов | Подтверждение записи |
+| Главная пациента | Свободные окна MyDoc | Запись создана в МИС |
 | :---: | :---: | :---: |
-| ![Главная пациента](assets/screenshots/android/patient-home.png) | ![Выбор врача и слотов](assets/screenshots/android/booking-flow.png) | ![Подтверждение записи](assets/screenshots/android/booking-confirmation.png) |
+| ![Главная](artifacts/qa/android/patient/02_patient_home_upcoming.png) | ![Окна](artifacts/qa/android/booking/03_booking_free_slots.png) | ![Успех](artifacts/qa/android/booking/05_booking_success_mydoc_305898.png) |
 
-| Расписание врача | Smart Visit (подготовка) | Редактор протокола (Demo) |
+| Запись у врача | MyDoc AI: черновик | Протокол после перезапуска |
 | :---: | :---: | :---: |
-| ![Расписание врача](assets/screenshots/android/doctor-schedule.png) | ![Smart Visit](assets/screenshots/android/smart-visit.png) | ![Редактор протокола](assets/screenshots/android/protocol-editor.png) |
+| ![Расписание](artifacts/qa/android/doctor/02_doctor_schedule_shows_booking_305898.png) | ![AI](artifacts/qa/android/ai/04_ai_draft_review_fields.png) | ![Протокол](artifacts/qa/android/protocol/04_protocol_reopened_after_restart.png) |
 
 ---
 
@@ -62,7 +60,9 @@ MedTech Hackathon 2026 | Команда **Without Testing Function**
 2. Обеспечивает изоляцию данных между филиалами (`MD` и `MD - 2`) и разграничение прав доступа по ролям (`patient` и `doctor`).
 3. Реализует сквозную онлайн-запись по реальным свободным слотам МИС.
 4. Добавляет безопасный локальный модуль **Smart Visit** для структурирования жалоб пациента до приёма.
-5. Предоставляет локальный демонстрационный редактор протоколов врача с честной маркировкой отсутствия синхронизации с МИС.
+5. Предоставляет локальный редактор протоколов врача (4 шаблона, статусы `draft / prepared / completed_local`, `sync_status=not_synced`) с честной маркировкой отсутствия синхронизации с МИС.
+6. Добавляет **MyDoc AI — Protocol Assistant**: структурирование заметок врача в поля протокола (только черновик, проверка и подтверждение врачом).
+7. Реализует локально разделы, которых нет в API v1.1: анализы, документы, фото/УЗИ, история платежей, бонусы, уведомления — с маркировкой `DEMO`/«локально».
 
 ---
 
@@ -76,7 +76,8 @@ MedTech Hackathon 2026 | Команда **Without Testing Function**
 - Локальные напоминания на устройстве (`expo-notifications`) за 1-2 часа до приёма с перепланированием при переносе и отменой при удалении записи (не серверный push).
 - Безопасное сохранение и восстановление сессии в `expo-secure-store` с проверкой токена через `/api/v1/auth/me`.
 - Просмотр предстоящих записей, истории обращений и доступных осмотров (`GET /patient-seeing?status=1`).
-- Просмотр чеков платежей (`GET /paymentchecks`) и честные информационные состояния для разделов, пока не поддержанных API (анализы, фото/видео УЗИ, PDF-документы, бонусы).
+- Просмотр реальных чеков (`GET /paymentchecks`) и локальных разделов с маркировкой `DEMO`: анализы, документы (включая завершённые врачом протоколы, PDF через системный диалог), фото/УЗИ, история платежей, бонусы (баланс отдельный для каждого филиала).
+- Лента уведомлений в приложении: запись подтверждена/отменена/перенесена, готов протокол (WhatsApp из приложения не отправляется — помечено).
 - Заполнение анкеты **Smart Visit** перед визитом.
 
 ---
@@ -84,8 +85,10 @@ MedTech Hackathon 2026 | Команда **Without Testing Function**
 ## Возможности врача
 
 - Профессиональный интерфейс в цветовой системе «Глубокая мята» (`#2F5D57`).
-- Просмотр расписания дня, статистики записей и рабочего графика (`/journal` + `/worktime`).
-- Фильтрация расписания по дате и конкретному врачу филиала (`/users`, `/positions`, `/userpositions`).
+- Просмотр расписания выбранного дня (до 25.12.2026), статистики записей и графика смен (`/journal` + `/worktime`, время Asia/Almaty).
+- Фильтрация расписания по дню и конкретному врачу филиала (`/users`, `/positions`, `/userpositions`).
+- Карточка пациента: история обращений из MyDoc, локальные протоколы, «Анализы, документы, УЗИ».
+- **MyDoc AI** в редакторе протокола: «AI: структурировать» → проверка полей → «Применить к протоколу».
 - Поиск пациентов (`/patients`) по ФИО, ИИН (12 цифр) и номеру телефона с автоматическим определением типа запроса, отменой устаревших запросов и маскированием телефона и ИИН.
 - Просмотр и редактирование структурированного черновика **Smart Visit** (детерминированный клинический структуризатор жалоб с подходом Privacy-by-Design) до начала консультации.
 - Работа с локальным редактором медицинских протоколов (визуальный медицинский бланк, демонстрационный макет подписи и печати с пометкой «ДЕМО-МАКЕТ», экспорт в PDF через `expo-print` и системное меню «Поделиться» через `expo-sharing`, явный статус `synced_to_mydoc=false`).
@@ -106,6 +109,17 @@ MedTech Hackathon 2026 | Команда **Without Testing Function**
 
 ---
 
+## MyDoc AI — Protocol Assistant
+
+Врач вставляет свободные заметки → backend (`AIProtocolService` → `LLMProvider`) получает от модели JSON по строгой схеме → проверяет его → приложение показывает **черновик** с бейджами «Создано с помощью AI» и «Черновик» → врач редактирует и отмечает поля → «Применить к протоколу» → протокол сохраняется локально.
+
+- `POST /api/v1/ai/protocol/structure` (только роль `doctor`), `GET /api/v1/ai/status`.
+- Провайдер по умолчанию — **локальный Ollama** (`qwen3.5:4b`): заметки не покидают сервер. Есть адаптеры Gemini и OpenAI-совместимый (`AI_PROVIDER`, ключ только в `backend/.env`).
+- Защита: запрет диагнозов/назначений в промпте; строгая Pydantic-схема; каждое поле должно подтверждаться текстом врача (основы слов, все числа из исходника), дубли и фразы-намерения удаляются и попадают в `clarification_needed`; ИИН/телефоны во входе отклоняются; лимиты длины, таймаут, rate limit; ничего не сохраняется и не отправляется в MyDoc автоматически.
+- Без настройки AI приложение работает: кнопка неактивна с пояснением, протокол заполняется вручную.
+
+---
+
 ## Запись на приём
 
 Сценарий онлайн-записи полностью работает с реальным MyDoc API:
@@ -117,31 +131,13 @@ MedTech Hackathon 2026 | Команда **Without Testing Function**
 5. Валидация данных пациента на backend и создание записи (`POST /api/v1/appointments`).
 6. Подтверждение созданной записи номером из МИС MyDoc и обновление журнала (`GET /api/v1/journal`).
 
-Повторная автоматическая отправка `POST /appointments` при сетевой ошибке отключена, чтобы исключить дублирование записей.
+Повторная автоматическая отправка `POST /appointments` отключена, а экран подтверждения передаёт `Idempotency-Key`: повторное нажатие или повтор после сетевой ошибки вернёт исходный результат MyDoc, а не создаст дубль. Успех показывается только после ответа MyDoc с номером записи. Контрольная запись из приложения: **№305898** (15.12.2026, `MD`).
 
 ---
 
 ## Интеграция с MyDoc API
 
-Приложение интегрировано со следующими методами MyDoc REST API v1.1 (`https://api.my-doc.kz/api/`):
-
-| Метод MyDoc API | Маршрут BFF | Назначение | Статус проверки |
-|---|---|---|---|
-| `GET /branches` | `GET /api/v1/branches` | Список филиалов (`MD`, `MD - 2`) | Проверено (2 филиала) |
-| `GET /countries` | `GET /api/v1/meta/countries` | Справочник стран | Проверено (25 записей) |
-| `GET /patientsources` | `GET /api/v1/meta/patient-sources` | Источники пациентов | Проверено (5 источников) |
-| `GET /bookingservices` | `GET /api/v1/booking/services` | Онлайн-услуги и категории | Проверено на `MD` и `MD - 2` |
-| `GET /bookingstaff` | `GET /api/v1/booking/staff` | Доступные врачи | Проверено на `MD` и `MD - 2` |
-| `GET /bookingavailability` | `GET /api/v1/booking/availability` | Свободные слоты | Проверено на `MD` и `MD - 2` |
-| `POST /appointments` | `POST /api/v1/appointments` | Создание записи | Проверено (контрольная запись) |
-| `DELETE /appointments/{id}` | `DELETE /api/v1/appointments/{id}` | Отмена записи | Проверено |
-| `PATCH /appointments/{id}` | `PATCH /api/v1/appointments/{id}` | Перенос записи (с проверкой слота и прав) | Проверено локально (unit/API tests) |
-| `GET /journal` | `GET /api/v1/journal` | Журнал записей | Проверено |
-| `GET /worktime`, `/users`, `/positions` | `GET /api/v1/doctor/schedule`, `/staff` | Расписание и штат врача | Проверено |
-| `GET /patients`, `POST /patients` | `GET/POST /api/v1/patients` | Пациенты (только роль `doctor`) | Проверено (маскирование ПДн) |
-| `GET /patient-seeing` (`status=1`) | `GET /api/v1/patient-seeing` | Осмотры пациента | 404 на тестовом токене, мягкая обработка |
-| `GET /reviews`, `/compilereviews` | `GET /api/v1/reviews`, `/reviews/summary` | Отзывы и рейтинги | Проверено |
-| `GET /paymentchecks` | `GET /api/v1/payments/checks` | Чеки платежей (чтение) | Проверено |
+Полная актуальная матрица (endpoint, метод, назначение, фактический статус проверки) — [docs/API_INTEGRATION_MATRIX.md](docs/API_INTEGRATION_MATRIX.md). Кратко: справочники, онлайн-запись (`/bookingservices`, `/bookingstaff`, `/bookingavailability`, **POST `/appointments` — проверено вживую**), журнал, график, пациенты — реальный API; PATCH/DELETE записи — проверены на mock; `/patient-seeing` на тестовом подписчике отсутствует.
 
 Централизованный `SerializedRateLimiter` на backend соблюдает официальное ограничение MyDoc API: **не более 1 запроса в 2 секунды** (`MYDOC_RATE_LIMIT_INTERVAL_SEC=2.0`).
 
@@ -218,8 +214,9 @@ cd backend
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 cp .env.example .env
-# Укажите ваш MYDOC_API_TOKEN в backend/.env
-.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+# Укажите MYDOC_API_TOKEN, demo-пароли, DEMO_PATIENT_ID и SESSION_SECRET в backend/.env
+# По умолчанию — только loopback; для телефона в Wi-Fi укажите LAN-IP вместо 127.0.0.1 (не 0.0.0.0)
+.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 Проверка работоспособности сервера:
@@ -268,6 +265,9 @@ npm run typecheck
 | `CORS_ALLOW_ORIGINS` | Разрешённые origins для браузерных клиентов | `http://localhost:8081,...` |
 | `DEMO_AUTH_ENABLED` | Включение демонстрационного входа | `true` |
 | `SESSION_TTL_SEC` | Время жизни сессионного токена BFF (сек.) | `86400` |
+| `SESSION_SECRET` | Ключ подписи сессий (≥32 символов; обязателен в production) | — |
+| `DEMO_PATIENT_ID` | Карта официального тестового пациента (проверяется по телефону) | — |
+| `AI_ENABLED`, `AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY` | MyDoc AI (по умолчанию выключен; `ollama` без ключа) | `false`, `ollama` |
 
 ### Mobile (`mobile/.env`)
 
@@ -281,7 +281,7 @@ npm run typecheck
 
 1. Запустите Waydroid или подключите Android-смартфон по USB (с включённой отладкой по USB).
 2. Установите приложение **Expo Go** на Android.
-3. Убедитесь, что `EXPO_PUBLIC_API_BASE_URL` указывает на IP хост-машины (для Waydroid обычно `http://192.168.240.1:8000`, для Android Emulator `http://10.0.2.2:8000`, для физического устройства в Wi-Fi локальный LAN IP компьютера).
+3. Физическое устройство в Wi-Fi: `EXPO_PUBLIC_API_BASE_URL=http://<LAN-IP>:8000`. Waydroid/эмулятор без открытия портов: схема `adb reverse` из [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) (проверена 2026-12-13).
 4. Выполните `cd mobile && npx expo start` и откройте проект в Expo Go.
 
 ---
@@ -291,11 +291,11 @@ npm run typecheck
 > Важно: на физическом iPhone адрес `localhost` (`127.0.0.1`) указывает на сам iPhone, а не на компьютер с запущенным FastAPI backend. Поэтому в `mobile/.env` обязательно указывать локальный IP компьютера в Wi-Fi сети (например, `http://192.168.1.42:8000`) или публичный URL туннеля.
 
 1. Установите **Expo Go** из App Store на iPhone.
-2. Запустите backend на компьютере (`--host 0.0.0.0 --port 8000`).
-3. Запустите Expo с туннелем:
+2. Сделайте backend доступным с iPhone: `--host <LAN-IP>` в одной Wi-Fi сети или HTTPS-туннель для BFF (`--tunnel` Expo пробрасывает только Metro).
+3. Запустите Expo с туннелем и адресом BFF:
    ```bash
    cd mobile
-   npx expo start --tunnel
+   EXPO_PUBLIC_API_BASE_URL=https://<адрес-BFF> npx expo start --tunnel
    ```
 4. Отсканируйте QR-код камерой iPhone и откройте приложение в Expo Go.
 
@@ -314,13 +314,14 @@ npm run typecheck
 
 ## Ограничения и неподдерживаемые функции
 
-Полный перечень с цитатами из переписки организаторов находится в [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md):
-- **Авторизация**: используется Demo Auth на BFF (методы мобильного входа отсутствуют в API v1.1).
-- **Протоколы врача**: сохраняются локально в JSON на BFF с явным статусом «Локальный черновик» и предупреждением «Не отправлено в MyDoc». Электронная подпись не имитируется.
-- **Осмотры (`/patient-seeing`)**: в тестовом контуре API возвращает 404; приложение мягко отображает состояние недоступности без фиктивных данных.
-- **Онлайн-оплата Kaspi / WebKassa**: не имитируется; отображаются только реальные чеки из `GET /paymentchecks`.
-- **Анализы, фото/видео УЗИ, PDF-документы, бонусы, серверный push**: методы отсутствуют в API v1.1; в интерфейсе показаны честные информационные состояния.
-- **iOS-тестирование**: на Linux-машине невозможно запустить Xcode; физическое тестирование на iPhone ожидает проверки участником команды.
+Полный перечень с цитатами организатора — [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md):
+- **Авторизация** — Demo Auth на BFF (методов мобильного входа нет в API v1.1); вход врача по OTP не реализован.
+- **Протоколы, анализы, документы, фото/УЗИ, бонусы, история платежей, уведомления** — локальная реализация (SQLite на BFF) с маркировкой; в МИС не отправляются. ЭЦП/печать MyDoc не имитируются; видео не воспроизводится.
+- **`/patient-seeing`** отсутствует на тестовом подписчике — ничего не выдумывается.
+- **Оплата Kaspi/WebKassa** не инициируется; показываются реальные чеки.
+- **WhatsApp (Green API)** не подключён (нет учётных данных); серверный push в Expo Go Android недоступен — работают локальные напоминания.
+- **AI**: `qwen3.5:4b` требует ~3 ГБ ОЗУ; на стенде 5.8 ГБ вместе с Waydroid UI-прогон AI выполнен с `granite4.2:3b`.
+- **iOS** проверен только экспортом бандла (Linux); на iPhone — по инструкции.
 
 ---
 
@@ -329,8 +330,9 @@ npm run typecheck
 - Токен подписчика `MYDOC_API_TOKEN` хранится исключительно в `backend/.env` и никогда не попадает в код мобильного приложения.
 - Все защищённые маршруты BFF требуют действительный сессионный токен (`Authorization: Bearer ...`), проверяют роль (`patient` / `doctor`), доступ к филиалу (`allowed_branch_ids`) и изоляцию данных пациента.
 - Телефоны и ИИН маскируются в API-ответах и не выводятся в открытые логи.
-- Медицинские данные и анкеты Smart Visit не передаются во внешние AI/LLM-сервисы.
-- Файлы `.env` и локальные JSON-хранилища добавлены в `.gitignore`.
+- Smart Visit не использует LLM; MyDoc AI по умолчанию работает через локальный Ollama, ИИН/телефоны в заметках отклоняются, карточка пациента в AI не передаётся.
+- Доступ к записям при отмене/переносе проверяется через `/journal?id=` (филиал + владелец), access-лог маскирует `phone/iin/fio`.
+- Файлы `.env` и `backend/data/` (локальная SQLite) исключены из Git.
 
 ---
 
@@ -355,7 +357,7 @@ npm run typecheck
 
 
 ---
-## Аудит 2026-12-13 (ветка `audit/hardening-2026-12`)
-Актуальные документы: [SECURITY](docs/SECURITY.md) · [THREAT_MODEL](docs/THREAT_MODEL.md) · [DEPLOYMENT](docs/DEPLOYMENT.md) · [QA_REPORT](docs/QA_REPORT.md) · [API matrix](docs/API_INTEGRATION_MATRIX.md) · [Traceability](docs/REQUIREMENTS_TRACEABILITY.md) · [Demo](docs/DEMO_GUIDE.md) · [Ограничения](docs/KNOWN_LIMITATIONS.md).
+## Финальная реализация 2026-12-13
+Документы: [QA_REPORT](docs/QA_REPORT.md) · [API matrix](docs/API_INTEGRATION_MATRIX.md) · [Traceability](docs/REQUIREMENTS_TRACEABILITY.md) · [Demo](docs/DEMO_GUIDE.md) · [Ограничения](docs/KNOWN_LIMITATIONS.md) · [SECURITY](docs/SECURITY.md) · [THREAT_MODEL](docs/THREAT_MODEL.md) · [DEPLOYMENT](docs/DEPLOYMENT.md) · [iOS](docs/IOS_TESTING_GUIDE.md) · [Отчёт](docs/FINAL_IMPLEMENTATION_REPORT.md).
 `APP_ENV`: `development` | `demo` | `production` (неизвестное значение = production; в production demo-вход отключён).
-Тесты: `cd backend && .venv/bin/python -m pytest -q` (62 passed на 2026-12-13).
+Проверки: `cd backend && .venv/bin/python -m pytest -q` (98 passed) · `cd mobile && npx tsc --noEmit` · `npx expo export --platform android|ios` · `npx expo-doctor` (20/20).
