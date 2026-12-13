@@ -32,11 +32,11 @@ export default function BookingConfirmScreen() {
   } = useBookingStore();
 
   const hasBoundPatientId = Boolean(session?.role === 'patient' && session.patient_id);
-  const [mode, setMode] = useState<'session' | 'manual'>(hasBoundPatientId ? 'session' : 'manual');
+  const isDoctorRole = session?.role === 'doctor';
   const [selectedSourceId, setSelectedSourceId] = useState<number | null>(null);
 
-  // Patient fields (Scenario B — manual entry when session has no bound patient_id)
-  const [clName, setClName] = useState(session?.display_name ?? '');
+  // Patient fields (Scenario B — ONLY allowed for doctor/admin role, never for patient sessions)
+  const [clName, setClName] = useState('');
   const [clDob, setClDob] = useState('');
   const [clSex, setClSex] = useState<'0' | '1'>('0');
   const [clPhone, setClPhone] = useState('7777');
@@ -110,7 +110,13 @@ export default function BookingConfirmScreen() {
       return;
     }
 
-    if (mode === 'session' && hasBoundPatientId && session?.patient_id) {
+    if (session?.role === 'patient') {
+      if (!hasBoundPatientId || !session.patient_id) {
+        setFormError(
+          'Ваша сессия не привязана к профилю пациента (DEMO_PATIENT_ID не задан). Запись от имени другого лица запрещена.',
+        );
+        return;
+      }
       createMutation.mutate({
         branch_id: selectedBranch.id,
         master_id: selectedDoctor.id,
@@ -221,28 +227,7 @@ export default function BookingConfirmScreen() {
           </View>
 
           <Text style={[styles.sectionLabel, { marginTop: spacing.xs }]}>Данные пациента</Text>
-          {hasBoundPatientId ? (
-            <View style={styles.segment}>
-              <Pressable
-                onPress={() => setMode('session')}
-                style={[styles.segBtn, mode === 'session' && styles.segActive]}
-              >
-                <Text style={[styles.segText, mode === 'session' && styles.segTextActive]}>
-                  Мой профиль
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setMode('manual')}
-                style={[styles.segBtn, mode === 'manual' && styles.segActive]}
-              >
-                <Text style={[styles.segText, mode === 'manual' && styles.segTextActive]}>
-                  Заполнить вручную
-                </Text>
-              </Pressable>
-            </View>
-          ) : null}
-
-          {mode === 'session' && hasBoundPatientId && session?.patient_id ? (
+          {hasBoundPatientId && session?.patient_id ? (
             <View style={styles.patientOptionActive}>
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={styles.patientName}>{session.display_name}</Text>
@@ -251,6 +236,13 @@ export default function BookingConfirmScreen() {
                 </Text>
               </View>
               <CheckCircle2 size={18} color={colors.primary} />
+            </View>
+          ) : !isDoctorRole ? (
+            <View style={styles.errorBox}>
+              <AlertCircle size={16} color={colors.danger} />
+              <Text style={styles.errorText}>
+                Для оформления онлайн-записи из кабинета пациента необходим привязанный ID пациента в сессии (DEMO_PATIENT_ID). Оформление записи с чужими персональными данными запрещено.
+              </Text>
             </View>
           ) : (
             <View style={{ gap: spacing.sm }}>
@@ -343,7 +335,7 @@ export default function BookingConfirmScreen() {
             title="Подтвердить и записаться"
             onPress={handleSubmit}
             loading={createMutation.isPending}
-            disabled={createMutation.isPending || sources.length === 0}
+            disabled={createMutation.isPending || sources.length === 0 || (!isDoctorRole && !hasBoundPatientId)}
           />
         </Card>
       )}
