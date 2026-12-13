@@ -1,6 +1,7 @@
 import hmac
 import time
 import uuid
+from typing import Optional
 from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.logging import get_logger
@@ -13,6 +14,40 @@ from app.utils.privacy import mask_phone, normalize_phone_digits
 logger = get_logger(__name__)
 
 _GENERIC_AUTH_ERROR = "Неверные учётные данные для выбранной роли. Используйте тестовый Demo-аккаунт из конфигурации."
+
+
+async def _resolve_patient_binding(
+    client: MyDocClient, phone_digits: str, configured_id: Optional[int]
+) -> tuple[Optional[int], Optional[str]]:
+    """Binds the patient session to a MyDoc card (IIN-keyed patient record) — fail-closed.
+
+    * DEMO_PATIENT_ID configured: verified via GET /patients?id=… — the card must exist and carry the
+      same phone as the login. A mismatch/not-found unbinds the session (no access to medical data).
+      If MyDoc is unreachable, the operator-configured ID is kept (explicit trusted configuration).
+    * Not configured: GET /patients?phone=… — bound only when exactly ONE card matches; several cards
+      with the same phone are ambiguous (IIN confirmation needed) and leave the session unbound.
+    Returns (patient_id, full name from the MyDoc card or None).
+    """
+    try:
+        if configured_id is not None:
+            env = await client.get("patients", {"id": configured_id, "limit": 1}, use_cache=True, cache_ttl_sec=300)
+            items = [p for p in (env.data or []) if isinstance(p, dict) and p.get("id") == configured_id]
+            if items and normalize_phone_digits(str(items[0].get("phone") or "")) == phone_digits:
+                return configured_id, (items[0].get("fio") or None)
+            logger.warning("auth.patient_binding_mismatch")
+            return None, None
+        env = await client.get("patients", {"phone": phone_digits, "limit": 10}, use_cache=True, cache_ttl_sec=300)
+        matches = [
+            p for p in (env.data or [])
+            if isinstance(p, dict) and normalize_phone_digits(str(p.get("phone") or "")) == phone_digits
+        ]
+        if len(matches) == 1 and isinstance(matches[0].get("id"), int):
+            return int(matches[0]["id"]), (matches[0].get("fio") or None)
+        logger.warning("auth.patient_binding_ambiguous", extra={"extra_data": {"matches": len(matches)}})
+        return None, None
+    except AppError:
+        logger.warning("auth.patient_binding_unverified")
+        return configured_id, None
 
 
 async def perform_demo_login(
@@ -90,7 +125,15 @@ async def perform_demo_login(
         if role_branches:
             allowed_branch_ids = [b for b in allowed_branch_ids if b in set(role_branches)]
 
-    logger.info("auth.login_ok", extra={"extra_data": {"role": req.role, "branches": len(allowed_branch_ids)}})
+    if req.role == "patient" and settings.has_mydoc_token:
+        patient_id, card_name = await _resolve_patient_binding(client, expected_phone, patient_id)
+        if card_name:
+            display_name = str(card_name)[:120]  # name as in the bound MyDoc card
+
+    logger.info(
+        "auth.login_ok",
+        extra={"extra_data": {"role": req.role, "branches": len(allowed_branch_ids), "patient_bound": patient_id is not None}},
+    )
     exp = int(time.time()) + settings.session_ttl_sec
     masked = mask_phone(expected_phone) or "***"
 
