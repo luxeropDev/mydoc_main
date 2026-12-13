@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, FileEdit, Sparkles } from 'lucide-react-native';
+import { ArrowLeft, FileEdit, FlaskConical, Sparkles } from 'lucide-react-native';
 import { AppointmentCard } from '../../src/components/domain/DomainCards';
 import { Badge } from '../../src/components/ui/Badge';
 import { Button } from '../../src/components/ui/Button';
@@ -19,6 +19,7 @@ import { api } from '../../src/services/api';
 import { useBranchStore } from '../../src/store/useBranchStore';
 import { colors, radii, spacing, typography } from '../../src/theme/tokens';
 import { getTodayAlmatyIso } from '../../src/utils/formatters';
+import { PROTOCOL_STATUS_META, SYNC_STATUS_LABEL } from '../../src/utils/protocols';
 
 export default function DoctorPatientCardScreen() {
   const router = useRouter();
@@ -62,6 +63,12 @@ export default function DoctorPatientCardScreen() {
     queryKey: ['smart-visits', 'card', selectedBranch?.id],
     queryFn: () => api.listSmartVisits({ branch_id: selectedBranch?.id }),
     enabled: Boolean(selectedBranch?.id),
+  });
+
+  const protocolsQuery = useQuery({
+    queryKey: ['protocols', 'patient-card', selectedBranch?.id, patientId],
+    queryFn: () => api.listProtocols({ branch_id: selectedBranch?.id, patient_id: patientId }),
+    enabled: patientId > 0 && Boolean(selectedBranch?.id),
   });
 
   const patient = patientQuery.data?.[0];
@@ -110,6 +117,43 @@ export default function DoctorPatientCardScreen() {
         }
         leftIcon={<FileEdit size={18} color={colors.textOnPrimary} />}
       />
+      <Button
+        title="Анализы, документы, УЗИ"
+        variant="outline"
+        onPress={() =>
+          router.push({
+            pathname: '/(doctor)/patient-records',
+            params: { patientId: String(patientId), patientName: displayName },
+          })
+        }
+        leftIcon={<FlaskConical size={18} color={colors.textPrimary} />}
+      />
+
+      <SectionHeader title="Протоколы пациента (локально)" />
+      {protocolsQuery.isLoading ? (
+        <LoadingSkeleton count={1} height={64} />
+      ) : (protocolsQuery.data ?? []).length === 0 ? (
+        <Text style={styles.meta}>В этом филиале протоколов для пациента ещё нет.</Text>
+      ) : (
+        (protocolsQuery.data ?? []).map((proto) => {
+          const st = PROTOCOL_STATUS_META[proto.status] ?? PROTOCOL_STATUS_META.draft;
+          return (
+            <Card
+              key={proto.id}
+              onPress={() => router.push({ pathname: '/(doctor)/protocol-editor', params: { protocolId: proto.id } })}
+              style={{ gap: 4 }}
+            >
+              <View style={styles.rowBetween}>
+                <Text style={styles.cardTitle}>{proto.template_type}</Text>
+                <Badge label={st.label} tone={st.tone} />
+              </View>
+              <Text style={styles.meta}>
+                {proto.visit_date} · {proto.doctor_name} · {SYNC_STATUS_LABEL}
+              </Text>
+            </Card>
+          );
+        })
+      )}
 
       {relatedBriefs.length > 0 ? (
         <>
