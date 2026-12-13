@@ -125,7 +125,6 @@ export function BranchSelector({
                         <Text style={styles.branchMeta}>
                           ID: {b.id}
                           {b.short_name ? ` · ${b.short_name}` : ''}
-                          {b.director ? ` · ${b.director}` : ''}
                         </Text>
                       </View>
                       {active ? (
