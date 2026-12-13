@@ -133,15 +133,42 @@ def assert_branch_access(session: SessionContext, branch_id: Optional[int]) -> N
 
 
 def assert_patient_access(session: SessionContext, patient_id: Optional[int]) -> Optional[int]:
-    """Ensures a patient session can only access their own records."""
+    """Ensures a patient session can ONLY access their own bound records.
+
+    - Doctor sessions may query the requested patient_id (or None for branch-wide queries).
+    - Patient sessions MUST have a bound session.patient_id; if it is missing (None),
+      access to personal medical data is strictly denied (403).
+    - Patient sessions can never request or override another patient's ID.
+    """
     if session.role == "doctor":
         return patient_id
-    if session.patient_id is not None:
-        if patient_id is not None and patient_id != session.patient_id:
-            raise AppError(
-                "Доступ к данным другого пациента запрещён.",
-                status_code=403,
-                code="FORBIDDEN_PATIENT_DATA",
-            )
-        return session.patient_id
-    return patient_id
+    if session.patient_id is None:
+        raise AppError(
+            "Сессия пациента не привязана к профилю пациента. Доступ к персональным медицинским данным запрещён.",
+            status_code=403,
+            code="PATIENT_IDENTITY_REQUIRED",
+        )
+    if patient_id is not None and patient_id != session.patient_id:
+        raise AppError(
+            "Доступ к данным другого пациента запрещён.",
+            status_code=403,
+            code="FORBIDDEN_PATIENT_DATA",
+        )
+    return session.patient_id
+
+
+def assert_patient_owns_record(
+    session: SessionContext,
+    record_patient_id: Optional[int],
+    resource_label: str = "медицинским данным",
+) -> None:
+    """Ensures a patient session owns a specific record fetched by ID."""
+    if session.role == "doctor":
+        return
+    effective_patient_id = assert_patient_access(session, record_patient_id)
+    if record_patient_id is None or record_patient_id != effective_patient_id:
+        raise AppError(
+            f"Доступ к чужим {resource_label} запрещён.",
+            status_code=403,
+            code="FORBIDDEN_PATIENT_DATA",
+        )
