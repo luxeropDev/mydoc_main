@@ -2,7 +2,8 @@ import React from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from '../src/services/queryClient';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
@@ -17,19 +18,6 @@ import {
   Manrope_700Bold,
 } from '@expo-google-fonts/manrope';
 import { colors } from '../src/theme/tokens';
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: 1,
-      staleTime: 30_000,
-      refetchOnWindowFocus: false,
-    },
-    mutations: {
-      retry: 0, // Never auto-retry mutations (especially POST /appointments)
-    },
-  },
-});
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
