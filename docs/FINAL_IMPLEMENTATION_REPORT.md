@@ -52,10 +52,7 @@
 
 ## 3. Не выполнено / Частично выполнено
 
-1. **Пересъёмка Android-скриншотов нового дизайна в Waydroid (`PARTIAL`)**:
-   - Причина: на машине разработчика (5.7 GiB доступной RAM из-за 2 GiB под Vega 8 iGPU) одновременный запуск Waydroid + Metro Bundler привёл к нехватке ОЗУ (OOM `exit 137` у Metro и переход контейнера Waydroid в состояние `FROZEN`).
-   - Что требуется: закрыть ресурсоёмкие приложения на рабочем столе, запустить `backend` + `expo start` + `waydroid show-full-ui`, открыть приложение в Expo Go и выполнить `./scripts/capture-android-screenshots.sh <screen-name>` для 5 приоритетных экранов. До пересъёмки в `assets/screenshots/android/` сохранены реальные ADB-скриншоты предыдущей версии.
-2. **Тестирование на физическом iPhone (`NOT TESTED`)**:
+1. **Тестирование на физическом iPhone (`NOT TESTED`)**:
    - Причина: на Linux невозможно запускать Xcode/iOS Simulator; физический iPhone находится у другого участника команды.
    - Что требуется: пройти шаги из `docs/IOS_TESTING_GUIDE.md` на iPhone через Expo Go и сохранить PNG в `assets/screenshots/ios/`.
 
@@ -80,7 +77,7 @@
 
 ## 6. Скриншоты
 
-- **Android (`assets/screenshots/android/`)**: присутствуют 13 реальных ADB-скриншотов предыдущего визуального этапа (включая `patient-home.png`, `booking-flow.png`, `booking-confirmation.png`, `doctor-schedule.png`, `smart-visit.png`, `protocol-editor.png`). Требуется обновить 5–6 ключевых PNG на новый дизайн при свободной RAM.
+- **Android (`assets/screenshots/android/`)**: обновлены все 13 реальных ADB-скриншотов нового дизайна «Тёплая премиальная клиника» прямо из Waydroid Expo Go (включая `patient-home.png`, `branch-selection.png`, `service-selection.png`, `doctor-selection.png`, `booking-flow.png`, `booking-confirmation.png`, `patient-history.png`, `smart-visit.png`, `smart-visit-summary.png`, `doctor-schedule.png`, `smart-visit-brief.png`, `protocol-editor.png`, `protocol-preview.png`).
 - **iOS (`assets/screenshots/ios/`)**: пусто до проверки на физическом iPhone.
 
 ---
@@ -127,6 +124,6 @@
 | Doctor Flow | **DONE** | Мятный интерфейс расписания, штат, карточки пациентов (маскированные), RBAC |
 | Smart Visit | **DONE** | Двухшаговая лавандовая анкета, локальное структурирование без LLM и диагнозов |
 | Protocols | **DONE** | Локальный редактор с явным статусом «Локальный черновик» и «Не отправлено в MyDoc» |
-| Android | **PARTIAL** | Сборка и Expo-конфиг проверены; требуется пересъёмка PNG нового дизайна при свободной RAM |
+| Android | **DONE** | Запущено в Waydroid Expo Go, проверены оба режима, сняты 13 свежих ADB-скриншотов нового дизайна |
 | iOS | **NOT TESTED** | Конфигурация и инструкция готовы; требуется проверка на физическом iPhone |
 | Documentation | **DONE** | `README.md` на русском без `—`, синхронизированы `API_CONTRACT`, `KNOWN_LIMITATIONS`, `PROJECT_AUDIT`, `IOS_TESTING_GUIDE`, `FINAL_IMPLEMENTATION_REPORT` |
