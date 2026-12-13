@@ -1,14 +1,21 @@
 from typing import Any, Optional
 from fastapi import APIRouter, Depends, Query
 
-from app.core.exceptions import MyDocNotFoundError
+from app.core.exceptions import MyDocBusinessError, MyDocNotFoundError
+from app.core.security import (
+    SessionContext,
+    assert_branch_access,
+    assert_patient_access,
+    get_current_session,
+    require_role,
+)
 from app.integrations.mydoc_client import MyDocClient, get_mydoc_client
 from app.schemas.booking import (
     CreateAppointmentRequest,
     CreatePatientRequest,
     RescheduleAppointmentRequest,
 )
-from app.utils.privacy import mask_iin
+from app.utils.privacy import mask_iin, mask_phone
 from app.utils.time_utils import ts_to_almaty_date, ts_to_almaty_datetime, ts_to_almaty_time
 
 router = APIRouter(tags=["MyDoc API Proxy"])
@@ -68,13 +75,15 @@ def _normalize_journal_item(
 
 
 def _sanitize_patient(item: dict[str, Any]) -> dict[str, Any]:
+    masked_phone = mask_phone(item.get("phone"))
     return {
         "id": item.get("id"),
         "branch_id": item.get("branch_id"),
         "fio": item.get("fio") or "Без имени",
         "dob": item.get("dob"),
         "sex": item.get("sex"),
-        "phone": item.get("phone"),
+        "phone": masked_phone,
+        "phone_masked": masked_phone,
         "iin_masked": mask_iin(item.get("iin")),
         "resident": item.get("resident"),
         "online_access": item.get("online_access", 1),
@@ -115,17 +124,23 @@ async def list_branches(
     name: Optional[str] = None,
     page: int = Query(default=1, ge=1),
     limit: int = Query(default=50, ge=1, le=100),
+    session: SessionContext = Depends(get_current_session),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
     env = await client.get("branches", {"name": name, "page": page, "limit": limit}, use_cache=True)
-    return {"data": env.data or [], "pagination": env.pagination, "source_system": "mydoc"}
+    items = env.data if isinstance(env.data, list) else []
+    if session.allowed_branch_ids:
+        items = [b for b in items if isinstance(b, dict) and b.get("id") in session.allowed_branch_ids]
+    return {"data": items, "pagination": env.pagination, "source_system": "mydoc"}
 
 
 @router.get("/branches/{branch_id}")
 async def get_branch(
     branch_id: int,
+    session: SessionContext = Depends(get_current_session),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
+    assert_branch_access(session, branch_id)
     env = await client.get(f"branches/{branch_id}", use_cache=True)
     return {"data": env.data, "source_system": "mydoc"}
 
@@ -133,6 +148,7 @@ async def get_branch(
 @router.get("/meta/countries")
 async def list_countries(
     code: Optional[str] = None,
+    _session: SessionContext = Depends(get_current_session),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
     env = await client.get("countries", {"code": code, "limit": 100}, use_cache=True, cache_ttl_sec=600)
@@ -141,6 +157,7 @@ async def list_countries(
 
 @router.get("/meta/patient-sources")
 async def list_patient_sources(
+    _session: SessionContext = Depends(get_current_session),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
     env = await client.get("patientsources", {"limit": 100}, use_cache=True, cache_ttl_sec=300)
@@ -152,8 +169,10 @@ async def list_service_categories(
     branch_id: Optional[int] = None,
     page: int = Query(default=1, ge=1),
     limit: int = Query(default=100, ge=1, le=100),
+    session: SessionContext = Depends(get_current_session),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
+    assert_branch_access(session, branch_id)
     env = await client.get(
         "servicecategories",
         {"branch_id": branch_id, "page": page, "limit": limit},
@@ -170,8 +189,10 @@ async def list_services(
     status: int = Query(default=1),
     page: int = Query(default=1, ge=1),
     limit: int = Query(default=100, ge=1, le=100),
+    session: SessionContext = Depends(get_current_session),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
+    assert_branch_access(session, branch_id)
     env = await client.get(
         "services",
         {
@@ -192,8 +213,10 @@ async def get_booking_services(
     branch_id: int = Query(..., gt=0),
     service_ids: Optional[str] = None,
     staff_id: Optional[int] = None,
+    session: SessionContext = Depends(get_current_session),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
+    assert_branch_access(session, branch_id)
     env = await client.get(
         "bookingservices",
         {"branch_id": branch_id, "service_ids": service_ids, "staff_id": staff_id},
@@ -214,8 +237,10 @@ async def get_booking_services(
 async def get_booking_staff(
     branch_id: int = Query(..., gt=0),
     service_ids: Optional[str] = None,
+    session: SessionContext = Depends(get_current_session),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
+    assert_branch_access(session, branch_id)
     env = await client.get(
         "bookingstaff",
         {"branch_id": branch_id, "service_ids": service_ids},
@@ -231,8 +256,10 @@ async def get_booking_availability(
     service_ids: str = Query(..., min_length=1),
     staff_id: int = Query(..., gt=0),
     datetime: Optional[str] = None,
+    session: SessionContext = Depends(get_current_session),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
+    assert_branch_access(session, branch_id)
     env = await client.get(
         "bookingavailability",
         {
@@ -249,11 +276,14 @@ async def get_booking_availability(
 @router.post("/appointments")
 async def create_appointment(
     body: CreateAppointmentRequest,
+    session: SessionContext = Depends(get_current_session),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
+    assert_branch_access(session, body.branch_id)
+    if body.cl_id is not None:
+        assert_patient_access(session, body.cl_id)
     payload = body.to_mydoc_payload()
     env = await client.post("appointments", json_body=payload)
-    # Invalidate booking availability/services cache slightly so fresh slots are fetched
     client.invalidate_cache("bookingservices")
     return {"data": env.data, "source_system": "mydoc"}
 
@@ -264,8 +294,10 @@ async def cancel_appointment(
     branch_id: Optional[int] = None,
     calling_res: Optional[int] = None,
     comment: Optional[str] = Query(default=None, max_length=255),
+    session: SessionContext = Depends(get_current_session),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
+    assert_branch_access(session, branch_id)
     env = await client.delete(
         f"appointments/{appointment_id}",
         params={"branch_id": branch_id, "calling_res": calling_res, "comment": comment},
@@ -278,6 +310,7 @@ async def cancel_appointment(
 async def reschedule_appointment(
     appointment_id: int,
     body: RescheduleAppointmentRequest,
+    _session: SessionContext = Depends(get_current_session),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
     env = await client.patch(f"appointments/{appointment_id}", json_body=body.model_dump())
@@ -294,13 +327,16 @@ async def list_journal(
     rec_status: int = Query(default=1),
     day: Optional[str] = None,
     cursor: Optional[str] = None,
+    session: SessionContext = Depends(get_current_session),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
+    assert_branch_access(session, branch_id)
+    effective_patient_id = assert_patient_access(session, patient_id)
     env = await client.get(
         "journal",
         {
             "branch_id": branch_id,
-            "patient_id": patient_id,
+            "patient_id": effective_patient_id,
             "master_id": master_id,
             "status": status,
             "rec_status": rec_status,
@@ -328,8 +364,10 @@ async def list_patients(
     iin: Optional[str] = None,
     cursor: Optional[str] = None,
     limit: int = Query(default=30, ge=1, le=100),
+    session: SessionContext = Depends(require_role("doctor")),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
+    assert_branch_access(session, branch_id)
     env = await client.get(
         "patients",
         {
@@ -351,8 +389,10 @@ async def list_patients(
 @router.post("/patients")
 async def create_patient(
     body: CreatePatientRequest,
+    session: SessionContext = Depends(require_role("doctor")),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
+    assert_branch_access(session, body.branch_id)
     env = await client.post("patients", json_body=body.model_dump(exclude_none=True))
     return {"data": env.data, "source_system": "mydoc"}
 
@@ -364,15 +404,18 @@ async def list_patient_seeing(
     user_id: Optional[int] = None,
     cursor: Optional[str] = None,
     limit: int = Query(default=30, ge=1, le=100),
+    session: SessionContext = Depends(get_current_session),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
     """Strictly passes status=1 per organizer instruction. Gracefully handles 404 if disabled on test subscriber."""
+    assert_branch_access(session, branch_id)
+    effective_patient_id = assert_patient_access(session, patient_id)
     try:
         env = await client.get(
             "patient-seeing",
             {
                 "branch_id": branch_id,
-                "patient_id": patient_id,
+                "patient_id": effective_patient_id,
                 "user_id": user_id,
                 "status": 1,
                 "cursor": cursor,
@@ -380,7 +423,9 @@ async def list_patient_seeing(
             },
             use_cache=False,
         )
-    except MyDocNotFoundError as exc:
+    except (MyDocNotFoundError, MyDocBusinessError) as exc:
+        if isinstance(exc, MyDocBusinessError) and exc.status_code != 404:
+            raise
         return {
             "data": [],
             "pagination": None,
@@ -420,8 +465,10 @@ async def list_patient_seeing(
 @router.get("/doctor/staff")
 async def list_doctor_staff(
     branch_id: int = Query(..., gt=0),
+    session: SessionContext = Depends(require_role("doctor")),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
+    assert_branch_access(session, branch_id)
     users_env = await client.get("users", {"branch_id": branch_id, "limit": 100}, use_cache=True)
     pos_env = await client.get("positions", {"branch_id": branch_id, "limit": 100}, use_cache=True)
     up_env = await client.get("userpositions", {"branch_id": branch_id, "limit": 100}, use_cache=True)
@@ -448,7 +495,7 @@ async def list_doctor_staff(
             {
                 "id": uid,
                 "fullname": u.get("fullname") or u.get("username") or f"Врач #{uid}",
-                "username": u.get("username"),
+                "username": mask_phone(u.get("username")),
                 "positions": user_pos_map.get(uid, []),
                 "branch_id": branch_id,
             }
@@ -462,8 +509,10 @@ async def get_doctor_schedule(
     branch_id: int = Query(..., gt=0),
     master_id: Optional[int] = None,
     day: Optional[str] = None,
+    session: SessionContext = Depends(require_role("doctor")),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
+    assert_branch_access(session, branch_id)
     journal_env = await client.get(
         "journal",
         {
@@ -522,13 +571,22 @@ async def list_payment_checks(
     patient_id: Optional[int] = None,
     page: int = Query(default=1, ge=1),
     limit: int = Query(default=20, ge=1, le=100),
+    session: SessionContext = Depends(get_current_session),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
     """Read-only payment checks from MyDoc (Kaspi/WebKassa integration info only)."""
+    assert_branch_access(session, branch_id)
+    effective_patient_id = assert_patient_access(session, patient_id)
     try:
         env = await client.get(
             "paymentchecks",
-            {"branch_id": branch_id, "patient_id": patient_id, "status": 1, "page": page, "limit": limit},
+            {
+                "branch_id": branch_id,
+                "patient_id": effective_patient_id,
+                "status": 1,
+                "page": page,
+                "limit": limit,
+            },
             use_cache=False,
         )
         items = env.data if isinstance(env.data, list) else []
@@ -539,3 +597,46 @@ async def list_payment_checks(
         "source_system": "mydoc",
         "integrations_notice": "Оплата проводится через действующие интеграции MyDoc (Kaspi / WebKassa). Онлайн-списание в мобильном приложении не имитируется.",
     }
+
+
+@router.get("/reviews")
+async def list_reviews(
+    branch_id: Optional[int] = None,
+    master_id: Optional[int] = None,
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+    session: SessionContext = Depends(get_current_session),
+    client: MyDocClient = Depends(get_mydoc_client),
+) -> dict:
+    assert_branch_access(session, branch_id)
+    try:
+        env = await client.get(
+            "reviews",
+            {"branch_id": branch_id, "master_id": master_id, "page": page, "limit": limit},
+            use_cache=True,
+            cache_ttl_sec=120,
+        )
+        items = env.data if isinstance(env.data, list) else []
+    except MyDocNotFoundError:
+        items = []
+    return {"data": items, "source_system": "mydoc"}
+
+
+@router.get("/reviews/summary")
+async def get_reviews_summary(
+    branch_id: int = Query(..., gt=0),
+    session: SessionContext = Depends(get_current_session),
+    client: MyDocClient = Depends(get_mydoc_client),
+) -> dict:
+    assert_branch_access(session, branch_id)
+    try:
+        env = await client.get(
+            "compilereviews",
+            {"branch_id": branch_id},
+            use_cache=True,
+            cache_ttl_sec=120,
+        )
+        data = env.data if isinstance(env.data, list) else (env.data or [])
+    except MyDocNotFoundError:
+        data = []
+    return {"data": data, "source_system": "mydoc"}
