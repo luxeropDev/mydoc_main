@@ -17,7 +17,7 @@ import { api } from '../../../src/services/api';
 import { useBranchStore } from '../../../src/store/useBranchStore';
 import { useSessionStore } from '../../../src/store/useSessionStore';
 import { colors, radii, spacing, typography } from '../../../src/theme/tokens';
-import { formatDateRu, getTodayAlmatyIso } from '../../../src/utils/formatters';
+import { formatDateRu, getNowAlmatyMinute } from '../../../src/utils/formatters';
 
 type HistoryTab = 'visits' | 'exams' | 'smart_visit';
 
@@ -54,10 +54,12 @@ export default function PatientHistoryScreen() {
     enabled: Boolean(selectedBranch?.id) && tab === 'smart_visit',
   });
 
-  const today = getTodayAlmatyIso();
   const visits = journalQuery.data ?? [];
-  const upcoming = visits.filter((v) => !v.day || v.day >= today);
-  const past = visits.filter((v) => v.day && v.day < today);
+  // Split by the current Asia/Almaty minute and order chronologically (journal is ordered by update time).
+  const nowMinute = getNowAlmatyMinute();
+  const key = (v: (typeof visits)[number]) => `${v.day ?? ''} ${v.time_from ?? '23:59'}`;
+  const upcoming = visits.filter((v) => !v.day || key(v) >= nowMinute).sort((a, b) => key(a).localeCompare(key(b)));
+  const past = visits.filter((v) => v.day && key(v) < nowMinute).sort((a, b) => key(b).localeCompare(key(a)));
 
   return (
     <ScreenContainer>
