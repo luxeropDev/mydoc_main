@@ -93,9 +93,29 @@ class CreateAppointmentRequest(BaseModel):
             raise ValueError("service_ids должен содержать числовые ID услуг через запятую.")
         return ",".join(parts)
 
+    @property
+    def has_scenario_b_fields(self) -> bool:
+        return any(
+            v is not None and (not isinstance(v, str) or bool(v.strip()))
+            for v in (
+                self.cl_name,
+                self.cl_dob,
+                self.cl_sex,
+                self.cl_phone,
+                self.cl_iin,
+                self.cl_passport,
+                self.rec_address,
+                self.rec_client_flat,
+            )
+        )
+
     @model_validator(mode="after")
     def validate_patient_scenario(self) -> "CreateAppointmentRequest":
         if self.cl_id is not None:
+            return self
+        # When cl_id is omitted and NO Scenario B fields are provided, allow schema creation so
+        # the route handler can bind session.patient_id for patient sessions (or reject with 422 for doctors).
+        if not self.has_scenario_b_fields:
             return self
         # Scenario B requires full patient data
         if not self.cl_name or len(self.cl_name.strip()) < 2:
