@@ -6,7 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.v1 import auth, mydoc, protocols, smart_visit
+from app.api.v1 import ai, auth, mydoc, protocols, records, smart_visit
 from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.logging import get_logger, setup_logging
@@ -60,7 +60,7 @@ def create_app() -> FastAPI:
         allow_origins=origins,
         allow_credentials=(origins != ["*"]),
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "Accept"],
+        allow_headers=["Authorization", "Content-Type", "Accept", "Idempotency-Key"],
     )
 
     @app.exception_handler(AppError)
@@ -114,12 +114,16 @@ def create_app() -> FastAPI:
             "mydoc_configured": s.has_mydoc_token,
             "demo_auth_enabled": s.demo_auth_effective,
             "env": s.normalized_env,
+            "ai_enabled": s.ai_enabled,
+            "green_api_configured": s.green_api_configured,
         }
 
     app.include_router(auth.router, prefix="/api/v1")
     app.include_router(mydoc.router, prefix="/api/v1")
     app.include_router(smart_visit.router, prefix="/api/v1")
     app.include_router(protocols.router, prefix="/api/v1")
+    app.include_router(records.router, prefix="/api/v1")
+    app.include_router(ai.router, prefix="/api/v1")
 
     return app
 
