@@ -357,4 +357,4 @@ def test_demo_auth_strict_validation():
     assert client.post(
         "/api/v1/auth/demo-login",
         json={"role": "patient", "phone": "+77777888888", "password": "", "quick_demo": False},
-    ).status_code == 422
+    ).status_code == 401  # uniform failure: no account-existence oracle
