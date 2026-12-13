@@ -21,7 +21,11 @@ MedTech Hackathon 2026 | Команда **Without Testing Function**
 
 ## Галерея приложения
 
-Реальные скриншоты Android (Waydroid, Expo Go), снятые 2026-12-13 после прохождения сценариев; полный реестр — [docs/README_SCREENSHOTS.md](docs/README_SCREENSHOTS.md). iPhone — [docs/IOS_TESTING_GUIDE.md](docs/IOS_TESTING_GUIDE.md).
+Полный реестр скриншотов — [docs/README_SCREENSHOTS.md](docs/README_SCREENSHOTS.md), отчёт и запуск на iPhone — [docs/IOS_TESTING_GUIDE.md](docs/IOS_TESTING_GUIDE.md).
+
+### Android (Waydroid, Expo Go)
+
+Реальные скриншоты Android (Waydroid, Expo Go), снятые 2026-12-13 после прохождения сценариев:
 
 | Главная пациента | Свободные окна MyDoc | Запись создана в МИС |
 | :---: | :---: | :---: |
@@ -30,6 +34,30 @@ MedTech Hackathon 2026 | Команда **Without Testing Function**
 | Запись у врача | MyDoc AI: черновик | Протокол после перезапуска |
 | :---: | :---: | :---: |
 | ![Расписание](artifacts/qa/android/doctor/02_doctor_schedule_shows_booking_305898.png) | ![AI](artifacts/qa/android/ai/04_ai_draft_review_fields.png) | ![Протокол](artifacts/qa/android/ai/06_ai_applied_to_protocol.png) |
+
+### iPhone (iOS, физическое устройство, Expo Go — synthetic/demo mode)
+
+Реальные скриншоты с физического iPhone, запущенного через Expo Go в публичном synthetic/demo режиме (`MYDOC_MODE=synthetic`):
+
+| Вход пациента | Вход врача | Главная пациента |
+| :---: | :---: | :---: |
+| ![Вход пациента](artifacts/qa/ios/screenshots/01_patient_login.jpg) | ![Вход врача](artifacts/qa/ios/screenshots/02_doctor_login.jpg) | ![Главная пациента](artifacts/qa/ios/screenshots/03_patient_home.jpg) |
+
+| Выбор филиала (MD / MD - 2) | Онлайн-запись: услуги | Детали приёма |
+| :---: | :---: | :---: |
+| ![Выбор филиала](artifacts/qa/ios/screenshots/04_branch_selector.jpg) | ![Онлайн-запись](artifacts/qa/ios/screenshots/05_booking_services.jpg) | ![Детали приёма](artifacts/qa/ios/screenshots/06_appointment_details.jpg) |
+
+| Анкета Smart Visit | Медицинская история | Медкарта: Smart Visit |
+| :---: | :---: | :---: |
+| ![Анкета Smart Visit](artifacts/qa/ios/screenshots/07_smart_visit_form.jpg) | ![Медицинская история](artifacts/qa/ios/screenshots/08_medical_history.jpg) | ![Медкарта Smart Visit](artifacts/qa/ios/screenshots/09_history_smart_visit.jpg) |
+
+| Анализы (DEMO) | Документы (DEMO) | Фото и УЗИ (DEMO) |
+| :---: | :---: | :---: |
+| ![Анализы](artifacts/qa/ios/screenshots/10_labs.jpg) | ![Документы](artifacts/qa/ios/screenshots/11_documents.jpg) | ![Фото и УЗИ](artifacts/qa/ios/screenshots/12_photos_ultrasound.jpg) |
+
+| Платежи и чеки (DEMO) | Бонусы (DEMO) | Профиль пациента |
+| :---: | :---: | :---: |
+| ![Платежи](artifacts/qa/ios/screenshots/13_payments.jpg) | ![Бонусы](artifacts/qa/ios/screenshots/14_bonuses.jpg) | ![Профиль пациента](artifacts/qa/ios/screenshots/15_patient_profile.jpg) |
 
 ---
 
@@ -160,7 +188,7 @@ MedTech Hackathon 2026 | Команда **Without Testing Function**
 | Протоколы, анализы, документы, фото/УЗИ, платежи и бонусы (DEMO), уведомления | Локальная SQLite BFF, помечены как локальные/DEMO | pytest + Waydroid; **в MyDoc не синхронизируются** |
 | MyDoc AI (структурирование заметок врача) | Локальный Ollama (или облачный провайдер по ключу) | pytest с mock-провайдером; живой прогон — см. QA_REPORT |
 | Осмотры `/patient-seeing` | MyDoc API | на тестовом подписчике метод отсутствует — показывается честное пустое состояние |
-| iPhone | Expo Go | проверен только `expo export --platform ios`; на устройстве — участником команды по [IOS_TESTING_GUIDE](docs/IOS_TESTING_GUIDE.md) |
+| iPhone | Expo Go | запущено на физическом iPhone через Expo Go (`MYDOC_MODE=synthetic`), 15 скриншотов в `artifacts/qa/ios/screenshots/` и в галерее README; также проверен `expo export --platform ios` ([IOS_TESTING_GUIDE](docs/IOS_TESTING_GUIDE.md)) |
 
 ---
 
@@ -373,7 +401,7 @@ npm run typecheck
    ```
 4. Отсканируйте QR-код камерой iPhone и откройте приложение в Expo Go.
 
-Подробная инструкция по тестированию и снятию скриншотов на iPhone приведена в [docs/IOS_TESTING_GUIDE.md](docs/IOS_TESTING_GUIDE.md).
+Отчёт о запуске на физическом iPhone, готовые скриншоты и подробная инструкция по Expo Go приведены в [docs/IOS_TESTING_GUIDE.md](docs/IOS_TESTING_GUIDE.md).
 
 ---
 
@@ -395,7 +423,7 @@ npm run typecheck
 - **Оплата Kaspi/WebKassa** не инициируется; показываются реальные чеки.
 - **WhatsApp (Green API)** не подключён (нет учётных данных); серверный push в Expo Go Android недоступен — работают локальные напоминания.
 - **AI**: `qwen3.5:4b` требует ~3 ГБ ОЗУ; на стенде 5.8 ГБ вместе с Waydroid UI-прогон AI выполнен с `granite4.2:3b`.
-- **iOS** проверен только экспортом бандла (Linux); на iPhone — по инструкции.
+- **iOS** запущен на физическом iPhone через Expo Go в synthetic/demo режиме (получено 15 скриншотов основных экранов пациента и входа); полный проход врачебных и AI-сценариев на iPhone в рамках этой проверки не документировался.
 
 ---
 
@@ -422,7 +450,7 @@ npm run typecheck
 1. Подключение официального API мобильной авторизации MyDoc (WhatsApp OTP / пароль) после его публикации.
 2. Интеграция сохранения медицинских протоколов и получения шаблонов напрямую в МИС MyDoc.
 3. Подключение разделов анализов, медиафайлов УЗИ, PDF-документов и бонусной программы по мере выхода новых методов API.
-4. Завершение проверки и добавление реальных скриншотов с физического iPhone.
+4. Расширение проверки на физическом iPhone на врачебные и AI-сценарии.
 
 ---
 

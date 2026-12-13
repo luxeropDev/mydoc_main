@@ -8,7 +8,7 @@ _Обновлено: 2026-12-13._
 | Expo-конфигурация (`app.json`: `ios.bundleIdentifier=kz.mydoc.connectedcare`, SDK 58, без Android-only модулей) | проверено |
 | `npx expo export --platform ios` (сборка JS-бандла Hermes) | см. `QA_REPORT.md` — выполнено в этой сессии |
 | iOS Simulator | **не запускался** (Linux, нет Xcode) |
-| Физический iPhone | **не проверялся в этой сессии** (нет устройства). Скриншоты в `assets/screenshots/ios/` — из прошлых итераций, их происхождение не подтверждено |
+| Физический iPhone | **запущено через Expo Go** (`MYDOC_MODE=synthetic`): проверены экраны входа, главной, выбора филиала, онлайн-записи, деталей приёма, Smart Visit, медкарты, анализов/документов/УЗИ, платежей, бонусов и профиля. Получено 15 скриншотов в `artifacts/qa/ios/screenshots/` (см. галерею в `README.md`) |
 
 Используемые нативные модули (`expo-secure-store`, `expo-notifications`, `expo-print`, `expo-sharing`, `expo-font`, `react-native-svg`) входят в Expo Go для iOS. Push с сервера в Expo Go не используется; локальные напоминания работают.
 
@@ -49,5 +49,5 @@ EXPO_PUBLIC_API_BASE_URL=https://<адрес-BFF> npx expo start --tunnel
 
 Чек-лист UI: safe area (Dynamic Island / Home Indicator), клавиатура не перекрывает поля (вход, редактор протокола, заметки AI), модальные окна документов закрываются свайпом вниз (pageSheet), системный диалог печати/«Поделиться» открывается.
 
-## 3. Скриншоты
-Сохранять в `artifacts/qa/ios/screenshots/` только после реального прохождения сценария на iPhone; без ИИН, телефонов, паролей; для AI — только синтетический текст.
+## 3. Полученные скриншоты iPhone
+15 безопасных скриншотов с физического iPhone (режим `MYDOC_MODE=synthetic`, без реальных ФИО, ИИН, телефонов и паролей) сохранены в `artifacts/qa/ios/screenshots/` и добавлены в раздел «Галерея приложения → iPhone» в [README.md](../README.md) и в реестр [README_SCREENSHOTS.md](README_SCREENSHOTS.md).

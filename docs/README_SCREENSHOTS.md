@@ -25,8 +25,27 @@ _Обновлено: 2026-12-13._
 ### Прежние артефакты
 `artifacts/qa/android/*.png` в корне папки (03–17) и `assets/screenshots/android|ios/` — из прошлых итераций; не пересъёмывались и не удалялись. Время записей на старых кадрах может быть смещено на +5 ч (баг, исправленный в этой сессии).
 
-## iOS
-Новых скриншотов нет: физический iPhone в этой сессии недоступен. Порядок съёмки — `IOS_TESTING_GUIDE.md` §3, папка `artifacts/qa/ios/screenshots/`.
+## iOS (физический iPhone, Expo Go, `MYDOC_MODE=synthetic`)
+
+Скриншоты сняты на физическом iPhone через Expo Go при подключении к публичному synthetic/demo BFF (`PUBLIC_DEMO=true`, `MYDOC_MODE=synthetic`). Все данные на экранах — вымышленные `(DEMO)`, реальных ФИО, ИИН, телефонов и медицинских документов нет. Расположение: `artifacts/qa/ios/screenshots/`.
+
+| Файл | Экран / назначение |
+|---|---|
+| `01_patient_login.jpg` | Экран входа пациента (Demo Mode, быстрый вход) |
+| `02_doctor_login.jpg` | Экран входа врача (Demo Mode) |
+| `03_patient_home.jpg` | Главная пациента: ближайший приём, быстрые разделы |
+| `04_branch_selector.jpg` | Модальный выбор филиала (`MD` / `MD - 2`, DEMO) |
+| `05_booking_services.jpg` | Онлайн-запись: выбор категории и услуги |
+| `06_appointment_details.jpg` | Детали приёма: дата, врач, Smart Visit, перенос/отмена |
+| `07_smart_visit_form.jpg` | Анкета Smart Visit («Что вас беспокоит?») |
+| `08_medical_history.jpg` | Медицинская история: предстоящие и прошедшие записи |
+| `09_history_smart_visit.jpg` | Медкарта: вкладка Smart Visit |
+| `10_labs.jpg` | Медицинские материалы: анализы (DEMO) |
+| `11_documents.jpg` | Медицинские материалы: документы (DEMO) |
+| `12_photos_ultrasound.jpg` | Медицинские материалы: фото и УЗИ (DEMO) |
+| `13_payments.jpg` | Платежи и чеки (DEMO, Kaspi / WebKassa) |
+| `14_bonuses.jpg` | Бонусная программа по филиалу (DEMO) |
+| `15_patient_profile.jpg` | Профиль пациента, активный филиал, напоминания |
 
 ## Синтетический набор (2026-12-13, `artifacts/qa/android-synthetic/`)
 
