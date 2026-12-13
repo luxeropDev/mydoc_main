@@ -162,6 +162,11 @@ class RescheduleAppointmentRequest(BaseModel):
     time_from: str = Field(..., description="HH:MM")
     master_id: int = Field(..., gt=0)
     service_ids: str = Field(..., min_length=1)
+    branch_id: Optional[int] = Field(
+        default=None,
+        gt=0,
+        description="Опционально для проверки доступа к филиалу и актуальности слота на BFF (в MyDoc PATCH не передаётся).",
+    )
 
     @field_validator("day")
     @classmethod
@@ -176,3 +181,19 @@ class RescheduleAppointmentRequest(BaseModel):
         if not re.fullmatch(r"\d{2}:\d{2}", (v or "").strip()):
             raise ValueError("Время должно быть в формате HH:MM.")
         return v.strip()
+
+    @field_validator("service_ids")
+    @classmethod
+    def validate_service_ids(cls, v: str) -> str:
+        parts = [p.strip() for p in (v or "").split(",") if p.strip()]
+        if not parts or not all(p.isdigit() for p in parts):
+            raise ValueError("service_ids должен содержать числовые ID услуг через запятую.")
+        return ",".join(parts)
+
+    def to_mydoc_payload(self) -> dict:
+        return {
+            "day": self.day,
+            "time_from": self.time_from,
+            "master_id": self.master_id,
+            "service_ids": self.service_ids,
+        }
