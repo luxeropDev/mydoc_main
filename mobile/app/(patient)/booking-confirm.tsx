@@ -44,6 +44,11 @@ export default function BookingConfirmScreen() {
   const [clIin, setClIin] = useState('');
   const [clPassport, setClPassport] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  // One key per confirmation screen: a double tap or a retry after a network error can never
+  // create a second appointment in MyDoc (the BFF replays the first result).
+  const [idempotencyKey] = useState(
+    () => `bk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`,
+  );
 
   const countriesQuery = useQuery({
     queryKey: ['countries'],
@@ -66,7 +71,7 @@ export default function BookingConfirmScreen() {
   const activeSourceId = selectedSourceId ?? sources[0]?.id ?? null;
 
   const createMutation = useMutation({
-    mutationFn: (payload: CreateAppointmentPayload) => api.createAppointment(payload),
+    mutationFn: (payload: CreateAppointmentPayload) => api.createAppointment(payload, idempotencyKey),
     onSuccess: (created) => {
       setFormError(null);
       setLastCreatedAppointment(created);
@@ -113,7 +118,7 @@ export default function BookingConfirmScreen() {
     if (session?.role === 'patient') {
       if (!hasBoundPatientId || !session.patient_id) {
         setFormError(
-          'Ваша сессия не привязана к профилю пациента (DEMO_PATIENT_ID не задан). Запись от имени другого лица запрещена.',
+          'Сессия не привязана к карте пациента MyDoc (карта не подтверждена по телефону). Запись от имени другого лица запрещена.',
         );
         return;
       }
