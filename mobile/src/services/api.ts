@@ -19,6 +19,13 @@ import type {
   PaymentCheckItem,
   ProtocolFields,
   ProtocolRecord,
+  ProtocolStatus,
+  ProtocolTemplate,
+  ProtocolTemplateCode,
+  AIStatus,
+  AIStructureResponse,
+  AppNotification,
+  LocalRecordsResponse,
   RescheduleAppointmentPayload,
   RescheduledAppointment,
   SmartVisitAnswers,
@@ -72,15 +79,21 @@ export const API_BASE_URL = resolveBaseUrl();
 
 const LOCAL_BFF_TIMEOUT_MS = 12_000;
 const MYDOC_PROXY_TIMEOUT_MS = 28_000;
+const AI_TIMEOUT_MS = 130_000;
 
 function getDefaultTimeoutMs(path: string): number {
   if (
     path.startsWith('/health') ||
     path.startsWith('/api/v1/auth/') ||
     path.startsWith('/api/v1/smart-visit') ||
-    path.startsWith('/api/v1/protocols')
+    path.startsWith('/api/v1/protocols') ||
+    path.startsWith('/api/v1/records') ||
+    path.startsWith('/api/v1/notifications')
   ) {
     return LOCAL_BFF_TIMEOUT_MS;
+  }
+  if (path.startsWith('/api/v1/ai/protocol')) {
+    return AI_TIMEOUT_MS;
   }
   return MYDOC_PROXY_TIMEOUT_MS;
 }
@@ -286,10 +299,18 @@ export const api = {
     return res.data;
   },
 
-  createAppointment: async (payload: CreateAppointmentPayload): Promise<CreatedAppointment> => {
+  /**
+   * idempotencyKey: generated once per confirmation screen. A repeated tap or a retry after a
+   * network error returns the original MyDoc result instead of creating a duplicate appointment.
+   */
+  createAppointment: async (
+    payload: CreateAppointmentPayload,
+    idempotencyKey?: string,
+  ): Promise<CreatedAppointment> => {
     const res = await requestJson<{ data: CreatedAppointment }>('/api/v1/appointments', {
       method: 'POST',
       body: JSON.stringify(payload),
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
     });
     return res.data;
   },
@@ -421,9 +442,19 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  // --- Local Protocols (Demo Only) ---
-  listProtocols: (params: { branch_id?: number; patient_id?: number; doctor_id?: number }) =>
-    requestJson<ProtocolRecord[]>(`/api/v1/protocols${qs(params)}`),
+  // --- Local Protocols (stored in BFF SQLite, NOT synced to MyDoc) ---
+  listProtocols: (params: {
+    branch_id?: number;
+    patient_id?: number;
+    doctor_id?: number;
+    status?: ProtocolStatus;
+    template_code?: ProtocolTemplateCode;
+  }) => requestJson<ProtocolRecord[]>(`/api/v1/protocols${qs(params)}`),
+
+  getProtocolTemplates: async (): Promise<ProtocolTemplate[]> => {
+    const res = await requestJson<{ data: ProtocolTemplate[] }>('/api/v1/protocols/templates');
+    return res.data ?? [];
+  },
 
   getProtocol: (id: string) => requestJson<ProtocolRecord>(`/api/v1/protocols/${id}`),
 
@@ -437,7 +468,9 @@ export const api = {
     doctor_name: string;
     visit_date: string;
     template_type?: string;
-    status?: 'draft' | 'prepared' | 'completed';
+    template_code?: ProtocolTemplateCode;
+    status?: ProtocolStatus;
+    ai_assisted?: boolean;
     fields: ProtocolFields;
   }) =>
     requestJson<ProtocolRecord>('/api/v1/protocols', {
@@ -449,12 +482,62 @@ export const api = {
     id: string,
     payload: {
       template_type?: string;
-      status?: 'draft' | 'prepared' | 'completed';
+      template_code?: ProtocolTemplateCode;
+      status?: ProtocolStatus;
+      ai_assisted?: boolean;
       fields?: ProtocolFields;
     },
   ) =>
     requestJson<ProtocolRecord>(`/api/v1/protocols/${id}`, {
       method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  // --- Local sections (lab results, documents, media, demo payments, bonuses) ---
+  getLocalRecords: (
+    slug: 'lab-results' | 'documents' | 'media' | 'payments' | 'bonuses',
+    branchId: number,
+    patientId?: number | null,
+  ) =>
+    requestJson<LocalRecordsResponse>(
+      `/api/v1/records/${slug}${qs({ branch_id: branchId, patient_id: patientId ?? undefined })}`,
+    ),
+
+  /** Loads a protected image (local DEMO media) with the session token and returns a data URI. */
+  fetchImageDataUri: async (fileUrl: string): Promise<string> => {
+    const token = useSessionStore.getState().session?.session_token;
+    const res = await fetch(`${API_BASE_URL}${fileUrl}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) {
+      throw new ApiError(`Не удалось загрузить изображение (${res.status}).`, res.status, 'MEDIA_ERROR');
+    }
+    const blob = await res.blob();
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new ApiError('Не удалось прочитать изображение.', 0, 'MEDIA_ERROR'));
+      reader.readAsDataURL(blob);
+    });
+  },
+
+  // --- In-app notifications ---
+  getNotifications: () =>
+    requestJson<{ data: AppNotification[]; unread: number; whatsapp_notice: string }>(
+      '/api/v1/notifications',
+    ),
+
+  markNotificationsRead: (ids?: string[]) =>
+    requestJson<{ ok: boolean; updated: number }>('/api/v1/notifications/read', {
+      method: 'POST',
+      body: JSON.stringify({ ids: ids ?? null }),
+    }),
+
+  // --- MyDoc AI — Protocol Assistant (doctor only; key stays on the backend) ---
+  getAIStatus: () => requestJson<AIStatus>('/api/v1/ai/status'),
+
+  structureProtocolWithAI: (payload: { protocol_type: ProtocolTemplateCode; source_text: string }) =>
+    requestJson<AIStructureResponse>('/api/v1/ai/protocol/structure', {
+      method: 'POST',
       body: JSON.stringify(payload),
     }),
 };
