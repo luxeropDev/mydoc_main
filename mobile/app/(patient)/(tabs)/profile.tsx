@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, Switch, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
@@ -9,6 +9,12 @@ import { Button } from '../../../src/components/ui/Button';
 import { Card } from '../../../src/components/ui/Card';
 import { Avatar, ScreenContainer, SectionHeader } from '../../../src/components/ui/Feedback';
 import { api } from '../../../src/services/api';
+import {
+  cancelAllAppointmentReminders,
+  getScheduledReminderCount,
+  requestNotificationPermissions,
+  syncAppointmentReminders,
+} from '../../../src/services/notifications';
 import { useBranchStore } from '../../../src/store/useBranchStore';
 import { useSessionStore } from '../../../src/store/useSessionStore';
 import { colors, spacing, typography } from '../../../src/theme/tokens';
@@ -19,13 +25,77 @@ export default function PatientProfileScreen() {
   const { session, notificationsEnabled, setNotificationsEnabled, logout } = useSessionStore();
   const selectedBranch = useBranchStore((s) => s.selectedBranch);
 
+  const [notifNotice, setNotifNotice] = useState<string | null>(null);
+  const [scheduledCount, setScheduledCount] = useState<number>(0);
+  const [togglingNotif, setTogglingNotif] = useState(false);
+
   const checksQuery = useQuery({
     queryKey: ['payment-checks', selectedBranch?.id, session?.patient_id],
     queryFn: () => api.getPaymentChecks(selectedBranch?.id, session?.patient_id ?? undefined),
-    enabled: Boolean(selectedBranch?.id),
+    enabled: Boolean(selectedBranch?.id && session?.patient_id),
   });
 
-  const handleLogout = () => {
+  const journalQuery = useQuery({
+    queryKey: ['journal', 'profile-reminders', selectedBranch?.id, session?.patient_id],
+    queryFn: ({ signal }) =>
+      api.getJournal(
+        {
+          branch_id: selectedBranch?.id,
+          patient_id: session?.patient_id ?? undefined,
+          rec_status: 1,
+        },
+        signal,
+      ),
+    enabled: Boolean(selectedBranch?.id && session?.patient_id),
+  });
+
+  useEffect(() => {
+    void getScheduledReminderCount().then(setScheduledCount);
+  }, [notificationsEnabled]);
+
+  useEffect(() => {
+    if (notificationsEnabled && journalQuery.data) {
+      void syncAppointmentReminders(journalQuery.data, true).then((count) => {
+        setScheduledCount(count);
+      });
+    }
+  }, [notificationsEnabled, journalQuery.data]);
+
+  const handleToggleNotifications = async (nextValue: boolean) => {
+    if (togglingNotif) return;
+    setTogglingNotif(true);
+    setNotifNotice(null);
+    try {
+      if (nextValue) {
+        const granted = await requestNotificationPermissions();
+        if (!granted) {
+          setNotificationsEnabled(false);
+          setNotifNotice(
+            'Доступ к уведомлениям отклонён в настройках устройства. Разрешите уведомления в системных настройках, чтобы получать локальные напоминания.',
+          );
+          return;
+        }
+        setNotificationsEnabled(true);
+        const count = await syncAppointmentReminders(journalQuery.data ?? [], true);
+        setScheduledCount(count);
+        setNotifNotice(
+          count > 0
+            ? `Локальные напоминания включены: запланировано ${count} напоминаний за 1–2 часа до приёма.`
+            : 'Локальные напоминания включены. Новые предстоящие записи будут автоматически добавляться в расписание уведомлений на этом устройстве.',
+        );
+      } else {
+        setNotificationsEnabled(false);
+        await cancelAllAppointmentReminders();
+        setScheduledCount(0);
+        setNotifNotice('Локальные напоминания на устройстве отключены.');
+      }
+    } finally {
+      setTogglingNotif(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await api.logout();
     logout();
     router.replace('/(auth)/role-select');
   };
@@ -46,21 +116,28 @@ export default function PatientProfileScreen() {
       <SectionHeader title="Активный филиал" />
       <BranchSelector />
 
-      <SectionHeader title="Уведомления" />
-      <Card style={styles.settingRow}>
-        <View style={styles.settingLeft}>
-          <Bell size={20} color={colors.primary} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.settingTitle}>Напоминания о приёмах</Text>
-            <Text style={styles.meta}>Локальные настройки + WhatsApp Green API в MyDoc</Text>
+      <SectionHeader title="Локальные напоминания" />
+      <Card style={{ gap: spacing.xs }}>
+        <View style={styles.settingRow}>
+          <View style={styles.settingLeft}>
+            <Bell size={20} color={colors.primary} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.settingTitle}>Напоминания о приёмах на устройстве</Text>
+              <Text style={styles.meta}>
+                Локальные уведомления (не серверный push) за 1–2 часа до приёма
+                {notificationsEnabled ? ` · Запланировано: ${scheduledCount}` : ''}
+              </Text>
+            </View>
           </View>
+          <Switch
+            value={notificationsEnabled}
+            disabled={togglingNotif}
+            onValueChange={(v) => void handleToggleNotifications(v)}
+            trackColor={{ false: colors.borderStrong, true: colors.primary }}
+            thumbColor={colors.surface}
+          />
         </View>
-        <Switch
-          value={notificationsEnabled}
-          onValueChange={setNotificationsEnabled}
-          trackColor={{ false: colors.borderStrong, true: colors.primary }}
-          thumbColor={colors.surface}
-        />
+        {notifNotice ? <Text style={styles.notifNotice}>{notifNotice}</Text> : null}
       </Card>
 
       <SectionHeader title="Платежи и чеки" />
@@ -85,13 +162,13 @@ export default function PatientProfileScreen() {
         <Button
           title="Переключиться в режим врача"
           variant="secondary"
-          onPress={handleLogout}
+          onPress={() => void handleLogout()}
           leftIcon={<RefreshCw size={18} color={colors.primaryDark} />}
         />
         <Button
           title="Выйти из аккаунта"
           variant="outline"
-          onPress={handleLogout}
+          onPress={() => void handleLogout()}
           leftIcon={<LogOut size={18} color={colors.danger} />}
         />
       </View>
@@ -133,6 +210,11 @@ const styles = StyleSheet.create({
     ...typography.bodyMedium,
     fontWeight: '600',
     color: colors.textPrimary,
+  },
+  notifNotice: {
+    ...typography.caption,
+    color: colors.primaryDark,
+    marginTop: 4,
   },
   checkRow: {
     flexDirection: 'row',
