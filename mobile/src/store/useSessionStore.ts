@@ -145,8 +145,24 @@ export const useSessionStore = create<SessionState>((set) => ({
         notificationsEnabled: notifEnabled,
         isHydrated: true,
       });
-    } catch {
-      // Token is expired, revoked, invalid, or cannot be verified against server -> clear securely
+    } catch (err: unknown) {
+      // BFF temporarily unreachable (no network, timeout, tunnel restarting -> 5xx/502/530):
+      // keep the stored session instead of logging the user out. Any later 401 from the BFF
+      // still logs out via requestJson, so an invalid token is never trusted for data access.
+      const status = (err as { status?: unknown } | null)?.status;
+      const transient = typeof status === 'number' && (status === 0 || status === 408 || status >= 500);
+      if (transient) {
+        set({
+          session: parsed,
+          selectedRole: parsed.role,
+          selectedDoctorId: parsed.doctor_id,
+          selectedDoctorName: parsed.role === 'doctor' ? parsed.display_name : null,
+          notificationsEnabled: notifEnabled,
+          isHydrated: true,
+        });
+        return;
+      }
+      // Token is expired, revoked or invalid (401/403/other client error) -> clear securely
       await secureDelete(SESSION_KEY);
       set({
         session: null,
