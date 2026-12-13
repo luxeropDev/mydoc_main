@@ -15,7 +15,8 @@
 # What is exposed: only the FastAPI BFF (one origin, http://127.0.0.1:$BFF_PORT) through an
 # outbound cloudflared connection. No inbound port is opened, the firewall is untouched, Metro /
 # SSH / SQLite / Ollama are not reachable. HTTPS terminates at Cloudflare.
-# The BFF runs with PUBLIC_DEMO=true: startup FAILS unless quick (password-less) login and API docs
+# The BFF runs with PUBLIC_DEMO=true + MYDOC_MODE=synthetic, so password-less "quick" login for the jury is
+# enabled (set DEMO_QUICK_LOGIN=false to require passwords). Startup FAILS unless API docs
 # are off and the demo passwords are strong, non-default values (see backend/app/core/security.py).
 #
 # Metro (`npx expo start --tunnel`) is a SEPARATE tunnel: it only serves the JS bundle.
@@ -78,7 +79,7 @@ start_bff() {
   mkdir -p "$DEMO_DATA"; chmod 700 "$DEMO_DATA"
   (
     cd "$ROOT/backend"
-    APP_ENV=demo PUBLIC_DEMO=true DEMO_QUICK_LOGIN_ENABLED=false API_DOCS_ENABLED=false \
+    APP_ENV=demo PUBLIC_DEMO=true DEMO_QUICK_LOGIN_ENABLED="${DEMO_QUICK_LOGIN:-true}" API_DOCS_ENABLED=false \
     MYDOC_MODE=synthetic MYDOC_API_TOKEN= DEMO_PATIENT_ID= DEMO_DOCTOR_ID= LOCAL_STORAGE_DIR="$DEMO_DATA" \
     SESSION_SECRET="$DEMO_SESSION_SECRET" MYDOC_LIVE_WRITES_ENABLED=false \
     DEMO_PATIENT_PASSWORD="$DEMO_PATIENT_PASSWORD" DEMO_DOCTOR_PASSWORD="$DEMO_DOCTOR_PASSWORD" \
@@ -97,8 +98,9 @@ start_bff() {
   # and the MyDoc backend answering is the synthetic one (branch names are marked DEMO).
   local base="http://127.0.0.1:$BFF_PORT" fail=""
   [[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/docs")" == 404 ]] || fail="docs open"
+  # unknown phone must be refused even with quick login
   [[ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
-      -d '{"role":"doctor","phone":"+77015551234","quick_demo":true}' "$base/api/v1/auth/demo-login")" == 401 ]] || fail="$fail quick-login"
+      -d '{"role":"doctor","phone":"+77000000000","quick_demo":true}' "$base/api/v1/auth/demo-login")" == 401 ]] || fail="$fail unknown-phone-login"
   local tok
   tok="$(curl -s -H 'Content-Type: application/json' \
       -d "{\"role\":\"doctor\",\"phone\":\"+77015551234\",\"password\":\"$DEMO_DOCTOR_PASSWORD\"}" \

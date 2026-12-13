@@ -55,7 +55,6 @@ def test_public_demo_valid_config_starts_and_blocks_quick_login(monkeypatch):
 @pytest.mark.parametrize(
     "override",
     [
-        {"DEMO_QUICK_LOGIN_ENABLED": "true"},
         {"API_DOCS_ENABLED": "true"},
         {"DEMO_DOCTOR_PASSWORD": "demo-doctor-pass"},
         {"DEMO_PATIENT_PASSWORD": "demo-patient-pass"},
@@ -233,3 +232,23 @@ def test_live_writes_disabled_by_default_nothing_is_sent(monkeypatch):
     assert sent == []  # nothing reached the (mock) MyDoc
     asyncio.run(client.get("branches"))  # reads still work
     assert sent == ["GET"]
+
+
+def test_public_demo_quick_login_allowed_only_with_synthetic_data(monkeypatch):
+    """Jury convenience: password-less login in PUBLIC_DEMO works and can only reach synthetic data."""
+    _public_env(monkeypatch, DEMO_QUICK_LOGIN_ENABLED="true")
+    c = TestClient(create_app())
+    for role, phone in (("patient", "+77777888888"), ("doctor", "+77015551234")):
+        r = c.post("/api/v1/auth/demo-login", json={"role": role, "phone": phone, "quick_demo": True})
+        assert r.status_code == 200, r.text
+        h = {"Authorization": f"Bearer {r.json()['session_token']}"}
+        branches = c.get("/api/v1/branches", headers=h).json()["data"]
+        assert branches and all("DEMO" in b["short_name"] for b in branches)
+    # unknown phone is still refused; docs still closed
+    r = c.post("/api/v1/auth/demo-login", json={"role": "doctor", "phone": "+77000000000", "quick_demo": True})
+    assert r.status_code == 401
+    assert c.get("/docs").status_code == 404
+    # the same flag with real MyDoc behind a public URL still refuses to start
+    _public_env(monkeypatch, DEMO_QUICK_LOGIN_ENABLED="true", MYDOC_MODE="live")
+    with pytest.raises(RuntimeError, match="PUBLIC_DEMO"):
+        create_app()

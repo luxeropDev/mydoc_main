@@ -9,7 +9,7 @@ PASS ставится только по фактической проверке.
 | 1 | Backend pytest | PASS — 116 passed, 0 failed | репозиторий и чистая копия из ZIP; все тесты на временной SQLite |
 | 2 | Изоляция публичного демо от реальных пациентов | PASS | `PUBLIC_DEMO` стартует только с `MYDOC_MODE=synthetic`, пустым токеном, без реальных ID, с отдельной БД; тест: реальный `MyDocClient` не создаётся, сетевые вызовы заблокированы, полный сценарий записи проходит |
 | 3 | Отказ небезопасного публичного запуска | PASS | 11 параметризованных тестов + чистая копия: placeholder `SESSION_SECRET` → старт отклонён |
-| 4 | Preflight перед туннелем | PASS (локально) | `scripts/demo-public.sh local`: `/docs`=404, быстрый вход=401, филиалы DEMO |
+| 4 | Preflight перед туннелем | PASS (локально) | `scripts/demo-public.sh local`: `/docs`=404, вход с чужим телефоном=401, филиалы DEMO |
 | 5 | BFF через публичный HTTPS | **NOT VERIFIED** | туннель не запускался; нужна проверка `<URL>/health` с телефона в мобильной сети |
 | 6 | Metro через Expo tunnel | NOT VERIFIED | `npx expo start --tunnel` не запускался |
 | 7 | Правильный URL BFF в бандле | PASS | Android/iOS export с тестовым HTTPS URL: URL есть, LAN-адресов нет; `mobile/.env.local` перекрывает `mobile/.env` |

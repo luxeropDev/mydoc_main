@@ -71,10 +71,13 @@ MIN_PUBLIC_DEMO_PASSWORD_LEN = 12
 
 
 def _validate_public_demo(cfg: Settings) -> None:
-    """Public exposure (tunnel/VPS) must never allow password-less or default-password logins."""
+    """Public exposure (tunnel/VPS): only synthetic data may be reachable.
+
+    Password-less quick login (DEMO_QUICK_LOGIN_ENABLED) is allowed here ONLY because this function also
+    forces MYDOC_MODE=synthetic, an empty MyDoc token and a separate DB: a quick session can see
+    fictional "(DEMO)" data and nothing else. Password logins still require strong, non-default passwords.
+    """
     problems: list[str] = []
-    if cfg.quick_login_effective:
-        problems.append("DEMO_QUICK_LOGIN_ENABLED must be false (phone-only login)")
     if cfg.docs_effective:
         problems.append("API_DOCS_ENABLED must be false")
     if "*" in cfg.cors_origins_list:

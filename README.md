@@ -264,7 +264,7 @@ scripts/demo-public.sh local           # только 127.0.0.1:8001, без п�
 | Waydroid / Android по USB | `adb reverse tcp:8001 tcp:8001 && adb reverse tcp:8081 tcp:8081`, затем `EXPO_PUBLIC_API_BASE_URL=http://127.0.0.1:8001 EXPO_PUBLIC_FORCE_API_BASE_URL=1 npx expo start --localhost --clear` | `adb shell am start -a android.intent.action.VIEW -d exp://127.0.0.1:8081 host.exp.exponent` |
 | Физический iPhone/Android | вместо шага 2: `scripts/demo-public.sh stop && scripts/demo-public.sh start` (HTTPS-туннель, URL записывается в `mobile/.env.local`), затем `npx expo start --tunnel --clear` | отсканировать QR (iPhone — камерой) |
 
-**4. Сценарии.** Пациент: «Я — пациент» → `+7 777 788 88 88` → пароль `DEMO_PATIENT_PASSWORD` → **«Войти по паролю»** («Быстрый вход» в этом режиме намеренно отключён). Врач: Профиль → «Переключиться в режим врача» → `+7 701 555 12 34` → `DEMO_DOCTOR_PASSWORD`. Филиал: плашка вверху экрана → MD (id 2) или MD-2 (id 19). Все люди и клиники помечены «(DEMO)».
+**4. Сценарии.** Пациент: «Я — пациент» → `+7 777 788 88 88` → пароль `DEMO_PATIENT_PASSWORD` → **«Быстрый вход (Demo без регистрации)»** — без пароля (или пароль `DEMO_PATIENT_PASSWORD` → «Войти по паролю»). Врач: Профиль → «Переключиться в режим врача» → `+7 701 555 12 34` → `DEMO_DOCTOR_PASSWORD`. Филиал: плашка вверху экрана → MD (id 2) или MD-2 (id 19). Все люди и клиники помечены «(DEMO)».
 
 **5. Скриншоты** сохраняйте вне Git или в `artifacts/qa/<платформа>-tester/`: Android `adb exec-out screencap -p > shot.png`, iOS Simulator `xcrun simctl io booted screenshot shot.png`, телефон — системные скриншоты. В синтетическом режиме реальных ФИО/ИИН/телефонов на экранах нет.
 
