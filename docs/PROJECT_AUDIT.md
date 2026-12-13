@@ -1,7 +1,7 @@
 # Аудит проекта MyDoc — Connected Care (`PROJECT_AUDIT.md`)
 
 Дата аудита: 2026-12-13  
-Репозиторий: `~/Desktop/mydocSystem`
+Репозиторий: `mydocSystem/` (корень репозитория)
 
 ## 1. Что найдено
 
@@ -9,7 +9,7 @@
 - **Mobile (`mobile/`)**: исходный код React Native + Expo (`~58.1.3`) + Expo Router (`~58.1.0`) + TypeScript + Zustand + TanStack Query **физически присутствует**, однако каталог `mobile/` был добавлен в корневой git-репозиторий как gitlink (`160000`) из-за вложенного `mobile/.git`, созданного `create-expo-app`. Из-за этого при экспорте архива или клонировании без субмодулей каталог `mobile/` оказывался пустым.
 - **Документация и источники**:
   - `MEDTECH_HACKATHON_MYDOC_FULL.md` — содержит Положение, Гайд, ТЗ, полную документацию REST API v1.1 и переписку с организаторами (Alexey, Милан Алкешев).
-  - `~/Downloads/MyDoc_—_дизайн_приложения_в_стиле_клиники.pdf` — 7-страничный визуальный референс в стиле «Тёплая премиальная клиника» (малиновый `#B0174F`, глубокая мята `#2F5D57`, лаванда `#5B3E96`, фон `#FFF7F9`, шрифты Playfair Display + Manrope).
+  - `MyDoc_—_дизайн_приложения_в_стиле_клиники.pdf` (локальный файл дизайнера, в репозиторий не входит) — 7-страничный визуальный референс в стиле «Тёплая премиальная клиника» (малиновый `#B0174F`, глубокая мята `#2F5D57`, лаванда `#5B3E96`, фон `#FFF7F9`, шрифты Playfair Display + Manrope).
   - Существующие документы в `docs/`: `API_CONTRACT.md`, `ARCHITECTURE.md`, `IMPLEMENTATION_PLAN.md`, `KNOWN_LIMITATIONS.md`, `README_SCREENSHOTS.md`, `REQUIREMENTS.md`, `TEAM_WORKFLOW.md`.
 - **Скриншоты (`assets/screenshots/android/`)**: присутствуют 13 PNG-скриншотов старого зелёного интерфейса (`#176B55`). Каталог `assets/screenshots/ios/` пуст.
 - **Среда**: Arch Linux, Python 3.14.10, Node v26.15.0, npm 12.2.3, Waydroid установлен (`Session: STOPPED`), ADB установлен.

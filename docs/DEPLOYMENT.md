@@ -25,7 +25,7 @@ AI_TIMEOUT_SECONDS=120
 
 ## Mobile
 ```bash
-cd mobile && npm ci
+cd mobile && npm ci            # mobile/.npmrc: legacy-peer-deps=true (см. README)
 EXPO_PUBLIC_API_BASE_URL=http://<LAN-IP>:8000 npx expo start     # телефон в той же сети
 ```
 Секреты (`MYDOC_API_TOKEN`, `AI_API_KEY`) в `EXPO_PUBLIC_*` не класть. iPhone — `IOS_TESTING_GUIDE.md`.
@@ -47,4 +47,4 @@ adb shell am start -a android.intent.action.VIEW -d exp://127.0.0.1:8081 host.ex
 - Уберите правила после проверки: `adb reverse --remove-all`.
 
 ## Развёртывание
-Один процесс uvicorn (rate limiter MyDoc, login throttle, AI-лимит, Idempotency-Key — внутрипроцессные). Публикация BFF в интернет в рамках задачи не выполнялась.
+Один процесс uvicorn (rate limiter MyDoc, login throttle, AI-лимит, Idempotency-Key — внутрипроцессные). Публикация BFF для жюри — только в синтетическом режиме (HTTPS-туннель, `PUBLIC_DEMO=true`, `MYDOC_MODE=synthetic`, `scripts/demo-public.sh`), см. `DEMO_DEPLOYMENT_GUIDE.md`. Режим `live` (реальный MyDoc API) в интернет не публикуется.

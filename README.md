@@ -29,7 +29,7 @@ MedTech Hackathon 2026 | Команда **Without Testing Function**
 
 | Запись у врача | MyDoc AI: черновик | Протокол после перезапуска |
 | :---: | :---: | :---: |
-| ![Расписание](artifacts/qa/android/doctor/02_doctor_schedule_shows_booking_305898.png) | ![AI](artifacts/qa/android/ai/04_ai_draft_review_fields.png) | ![Протокол](artifacts/qa/android/protocol/04_protocol_reopened_after_restart.png) |
+| ![Расписание](artifacts/qa/android/doctor/02_doctor_schedule_shows_booking_305898.png) | ![AI](artifacts/qa/android/ai/04_ai_draft_review_fields.png) | ![Протокол](artifacts/qa/android/ai/06_ai_applied_to_protocol.png) |
 
 ---
 
@@ -141,6 +141,27 @@ MedTech Hackathon 2026 | Команда **Without Testing Function**
 
 Централизованный `SerializedRateLimiter` на backend соблюдает официальное ограничение MyDoc API: **не более 1 запроса в 2 секунды** (`MYDOC_RATE_LIMIT_INTERVAL_SEC=2.0`).
 
+### Режимы данных: `live` и `synthetic`
+
+| `MYDOC_MODE` | Источник данных MyDoc | Где используется |
+|---|---|---|
+| `live` (по умолчанию) | Реальный MyDoc REST API v1.1 с токеном подписчика из `backend/.env` | Локальная разработка, Waydroid, LAN — **никогда не публикуется в интернет** |
+| `synthetic` | Встроенный в BFF вымышленный MyDoc (`backend/app/integrations/synthetic_mydoc.py`): 2 филиала (id 2 и 19), врачи/пациенты с пометкой «(DEMO)», ИИН-заглушки; без сети и без токена | Публичная демонстрация жюри (`scripts/demo-public.sh`), QA-скриншоты `artifacts/qa/android-synthetic/` |
+
+Публичный режим (`PUBLIC_DEMO=true`) **не запускается** без `MYDOC_MODE=synthetic`, с непустым `MYDOC_API_TOKEN`, с реальными `DEMO_PATIENT_ID/DEMO_DOCTOR_ID` или с БД разработчика `backend/data` — поэтому публичный URL физически не может обратиться к реальным пациентам. Записи в synthetic живут только в памяти процесса.
+
+### Что реально работает и как проверено
+
+| Функция | Источник | Статус проверки |
+|---|---|---|
+| Филиалы, услуги, врачи, свободные слоты, журнал, расписание врача, поиск пациентов | MyDoc API (`live`) / синтетика (`synthetic`) | live — Waydroid + API (13.12); synthetic — pytest + Waydroid (13.12) |
+| Создание записи `POST /appointments` (Idempotency-Key, подтверждение только по id от МИС) | MyDoc API / синтетика | live — одна контрольная запись (13.12); synthetic — pytest + Waydroid |
+| Отмена/перенос записи | MyDoc API | только mock-тесты и синтетика, вживую не вызывались |
+| Протоколы, анализы, документы, фото/УЗИ, платежи и бонусы (DEMO), уведомления | Локальная SQLite BFF, помечены как локальные/DEMO | pytest + Waydroid; **в MyDoc не синхронизируются** |
+| MyDoc AI (структурирование заметок врача) | Локальный Ollama (или облачный провайдер по ключу) | pytest с mock-провайдером; живой прогон — см. QA_REPORT |
+| Осмотры `/patient-seeing` | MyDoc API | на тестовом подписчике метод отсутствует — показывается честное пустое состояние |
+| iPhone | Expo Go | проверен только `expo export --platform ios`; на устройстве — участником команды по [IOS_TESTING_GUIDE](docs/IOS_TESTING_GUIDE.md) |
+
 ---
 
 ## Архитектура
@@ -236,13 +257,13 @@ PYTHONPATH=. .venv/bin/pytest tests/ -v
 
 ```bash
 cd mobile
-npm install --legacy-peer-deps
+npm ci            # .npmrc уже содержит legacy-peer-deps=true
 cp .env.example .env
 # Укажите IP вашего компьютера в mobile/.env (например, http://192.168.1.42:8000)
 npx expo start
 ```
 
-> Почему требуется `--legacy-peer-deps`? Пакеты Expo SDK 58 и `@expo-google-fonts/*` имеют разные диапазоны peer-зависимостей для React 19.3; флаг `--legacy-peer-deps` позволяет корректно установить совместимые пакеты, что проверено сборкой Metro и `tsc --noEmit`.
+> Почему `legacy-peer-deps`? В lockfile закреплён `react@19.3.0` (Expo SDK 58), а опциональный web-пакет `react-dom@19.3.1` объявляет peer `react@^19.3.1`. Без флага чистый `npm ci` падает с ERESOLVE. Флаг записан в `mobile/.npmrc`; версии ставятся строго по lockfile (проверено чистой установкой: `npm ci` → `tsc` → `expo-doctor` → `expo export`).
 
 Проверка типов TypeScript:
 
@@ -268,6 +289,9 @@ npm run typecheck
 | `SESSION_SECRET` | Ключ подписи сессий (≥32 символов; обязателен в production) | — |
 | `DEMO_PATIENT_ID` | Карта официального тестового пациента (проверяется по телефону) | — |
 | `AI_ENABLED`, `AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY` | MyDoc AI (по умолчанию выключен; `ollama` без ключа) | `false`, `ollama` |
+| `MYDOC_MODE` | `live` — реальный MyDoc API; `synthetic` — вымышленные данные без сети | `live` |
+| `PUBLIC_DEMO` | BFF доступен из интернета: строгая проверка конфигурации при старте (см. выше) | `false` |
+| `LOCAL_STORAGE_DIR` | Каталог локальной SQLite (создаётся автоматически, пустая БД при первом запуске) | `./data` |
 
 ### Mobile (`mobile/.env`)
 
@@ -291,7 +315,7 @@ npm run typecheck
 > Важно: на физическом iPhone адрес `localhost` (`127.0.0.1`) указывает на сам iPhone, а не на компьютер с запущенным FastAPI backend. Поэтому в `mobile/.env` обязательно указывать локальный IP компьютера в Wi-Fi сети (например, `http://192.168.1.42:8000`) или публичный URL туннеля.
 
 1. Установите **Expo Go** из App Store на iPhone.
-2. Сделайте backend доступным с iPhone: `--host <LAN-IP>` в одной Wi-Fi сети или HTTPS-туннель для BFF (`--tunnel` Expo пробрасывает только Metro).
+2. Сделайте backend доступным с iPhone: `--host <LAN-IP>` в одной Wi-Fi сети или HTTPS-туннель для BFF (`--tunnel` Expo пробрасывает только Metro). Для жюри — только синтетический публичный режим: `scripts/demo-public.sh start` (см. [DEMO_DEPLOYMENT_GUIDE](docs/DEMO_DEPLOYMENT_GUIDE.md)).
 3. Запустите Expo с туннелем и адресом BFF:
    ```bash
    cd mobile
@@ -332,7 +356,8 @@ npm run typecheck
 - Телефоны и ИИН маскируются в API-ответах и не выводятся в открытые логи.
 - Smart Visit не использует LLM; MyDoc AI по умолчанию работает через локальный Ollama, ИИН/телефоны в заметках отклоняются, карточка пациента в AI не передаётся.
 - Доступ к записям при отмене/переносе проверяется через `/journal?id=` (филиал + владелец), access-лог маскирует `phone/iin/fio`.
-- Файлы `.env` и `backend/data/` (локальная SQLite) исключены из Git.
+- Файлы `.env` и `backend/data/` (локальная SQLite) исключены из Git; публичная история готовится скриптом `scripts/sanitize-history.sh` (удаляет БД и кадры с ФИО из всех коммитов, заменяет исторический токен).
+- Публичный BFF работает только в `MYDOC_MODE=synthetic` с отдельной БД — доступа к реальным пациентам нет.
 
 ---
 
@@ -360,4 +385,5 @@ npm run typecheck
 ## Финальная реализация 2026-12-13
 Документы: [QA_REPORT](docs/QA_REPORT.md) · [API matrix](docs/API_INTEGRATION_MATRIX.md) · [Traceability](docs/REQUIREMENTS_TRACEABILITY.md) · [Demo](docs/DEMO_GUIDE.md) · [Ограничения](docs/KNOWN_LIMITATIONS.md) · [SECURITY](docs/SECURITY.md) · [THREAT_MODEL](docs/THREAT_MODEL.md) · [DEPLOYMENT](docs/DEPLOYMENT.md) · [iOS](docs/IOS_TESTING_GUIDE.md) · [Отчёт](docs/FINAL_IMPLEMENTATION_REPORT.md).
 `APP_ENV`: `development` | `demo` | `production` (неизвестное значение = production; в production demo-вход отключён).
-Проверки: `cd backend && .venv/bin/python -m pytest -q` (98 passed) · `cd mobile && npx tsc --noEmit` · `npx expo export --platform android|ios` · `npx expo-doctor` (20/20).
+Релиз: [DEMO_DEPLOYMENT_GUIDE](docs/DEMO_DEPLOYMENT_GUIDE.md) · [FINAL_RELEASE_CHECKLIST](docs/FINAL_RELEASE_CHECKLIST.md).
+Проверки: `cd backend && .venv/bin/python -m pytest -q` (116 passed) · `cd mobile && npx tsc --noEmit` · `npx expo export --platform android|ios` · `npx expo-doctor` (20/20).
