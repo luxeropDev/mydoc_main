@@ -84,7 +84,7 @@ export default function DoctorSmartVisitBriefScreen() {
           <Text style={styles.backText}>Smart Visit</Text>
         </Pressable>
         <Badge
-          label={sv?.status === 'confirmed' ? 'Подтверждено' : 'На проверке'}
+          label={sv?.status === 'confirmed' ? 'Подтверждено врачом' : 'Черновик · На проверке'}
           tone={sv?.status === 'confirmed' ? 'success' : 'warning'}
         />
       </View>
