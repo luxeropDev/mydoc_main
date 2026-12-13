@@ -2,25 +2,32 @@ import React, { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { HeartPulse } from 'lucide-react-native';
+import { api } from '../src/services/api';
 import { useSessionStore } from '../src/store/useSessionStore';
 import { colors, radii, spacing, typography } from '../src/theme/tokens';
 
 export default function SplashScreen() {
   const router = useRouter();
+  const isHydrated = useSessionStore((s) => s.isHydrated);
   const session = useSessionStore((s) => s.session);
+  const hydrateSession = useSessionStore((s) => s.hydrateSession);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      if (session?.role === 'patient') {
-        router.replace('/(patient)/(tabs)/home');
-      } else if (session?.role === 'doctor') {
-        router.replace('/(doctor)/(tabs)/schedule');
-      } else {
-        router.replace('/(auth)/role-select');
-      }
-    }, 450);
-    return () => clearTimeout(timer);
-  }, [router, session]);
+    if (!isHydrated) {
+      void hydrateSession((token) => api.validateSessionToken(token));
+    }
+  }, [isHydrated, hydrateSession]);
+
+  useEffect(() => {
+    if (!isHydrated) return;
+    if (session?.role === 'patient') {
+      router.replace('/(patient)/(tabs)/home');
+    } else if (session?.role === 'doctor') {
+      router.replace('/(doctor)/(tabs)/schedule');
+    } else {
+      router.replace('/(auth)/role-select');
+    }
+  }, [isHydrated, router, session]);
 
   return (
     <View style={styles.container}>
