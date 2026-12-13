@@ -8,6 +8,7 @@ from app.api.v1 import auth, mydoc, protocols, smart_visit
 from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.logging import get_logger, setup_logging
+from app.core.security import validate_security_config
 from app.integrations.mydoc_client import get_mydoc_client
 
 setup_logging()
@@ -25,6 +26,7 @@ async def lifespan(_app: FastAPI):
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    validate_security_config(settings)
     app = FastAPI(
         title="MyDoc — Connected Care BFF API",
         version="1.0.0",
