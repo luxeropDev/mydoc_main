@@ -19,6 +19,8 @@ import type {
   PaymentCheckItem,
   ProtocolFields,
   ProtocolRecord,
+  RescheduleAppointmentPayload,
+  RescheduledAppointment,
   SmartVisitAnswers,
   SmartVisitRecord,
   SmartVisitStructuredBrief,
@@ -64,13 +66,53 @@ function resolveBaseUrl(): string {
 
 export const API_BASE_URL = resolveBaseUrl();
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+const LOCAL_BFF_TIMEOUT_MS = 12_000;
+const MYDOC_PROXY_TIMEOUT_MS = 28_000;
+
+function getDefaultTimeoutMs(path: string): number {
+  if (
+    path.startsWith('/health') ||
+    path.startsWith('/api/v1/auth/') ||
+    path.startsWith('/api/v1/smart-visit') ||
+    path.startsWith('/api/v1/protocols')
+  ) {
+    return LOCAL_BFF_TIMEOUT_MS;
+  }
+  return MYDOC_PROXY_TIMEOUT_MS;
+}
+
+interface RequestOptions extends RequestInit {
+  timeoutMs?: number;
+  skipAuthLogoutOn401?: boolean;
+}
+
+async function requestJson<T>(path: string, init?: RequestOptions): Promise<T> {
   const url = `${API_BASE_URL}${path}`;
   const token = useSessionStore.getState().session?.session_token;
+  const timeoutMs = init?.timeoutMs ?? getDefaultTimeoutMs(path);
+
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const externalSignal = init?.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      throw new ApiError('Запрос отменён.', 0, 'REQUEST_ABORTED');
+    }
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
   let response: Response;
   try {
     response = await fetch(url, {
       ...init,
+      signal: controller.signal,
       headers: {
         Accept: 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -78,12 +120,30 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
         ...(init?.headers ?? {}),
       },
     });
-  } catch {
+  } catch (err: unknown) {
+    if (timedOut) {
+      throw new ApiError(
+        'Превышено время ожидания ответа от сервера. Повторите попытку.',
+        408,
+        'TIMEOUT_ERROR',
+      );
+    }
+    const isAbort =
+      (err instanceof Error && err.name === 'AbortError') ||
+      Boolean(externalSignal?.aborted);
+    if (isAbort) {
+      throw new ApiError('Запрос отменён.', 0, 'REQUEST_ABORTED');
+    }
     throw new ApiError(
       'Нет связи с сервером MyDoc BFF. Проверьте интернет или убедитесь, что backend запущен.',
       0,
       'NETWORK_ERROR',
     );
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
   }
 
   let body: unknown = null;
@@ -94,7 +154,11 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   if (!response.ok) {
-    if (response.status === 401 && !path.includes('/auth/demo-login')) {
+    if (
+      response.status === 401 &&
+      !init?.skipAuthLogoutOn401 &&
+      !path.includes('/auth/demo-login')
+    ) {
       useSessionStore.getState().logout();
     }
     const errObj = body as { message?: string; code?: string; detail?: string } | null;
@@ -133,9 +197,27 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  validateSessionToken: (token: string, signal?: AbortSignal) =>
+    requestJson<{
+      role: UserRole;
+      display_name: string;
+      phone_masked: string;
+      patient_id: number | null;
+      doctor_id: number | null;
+      allowed_branch_ids: number[];
+      demo_mode: boolean;
+      exp: number;
+    }>('/api/v1/auth/me', {
+      signal,
+      timeoutMs: 8_000,
+      skipAuthLogoutOn401: true,
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
   logout: () =>
     requestJson<{ ok: boolean; message: string }>('/api/v1/auth/logout', {
       method: 'POST',
+      skipAuthLogoutOn401: true,
     }).catch(() => ({ ok: true, message: 'local logout' })),
 
   getReviews: async (branchId?: number, masterId?: number) => {
@@ -186,6 +268,7 @@ export const api = {
     serviceIds: string,
     staffId: number,
     datetime?: string,
+    signal?: AbortSignal,
   ): Promise<BookingAvailability> => {
     const res = await requestJson<{ data: BookingAvailability }>(
       `/api/v1/booking/availability${qs({
@@ -194,6 +277,7 @@ export const api = {
         staff_id: staffId,
         datetime,
       })}`,
+      { signal },
     );
     return res.data;
   },
@@ -206,6 +290,20 @@ export const api = {
     return res.data;
   },
 
+  rescheduleAppointment: async (
+    appointmentId: number,
+    payload: RescheduleAppointmentPayload,
+  ): Promise<RescheduledAppointment> => {
+    const res = await requestJson<{ data: RescheduledAppointment }>(
+      `/api/v1/appointments/${appointmentId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      },
+    );
+    return res.data;
+  },
+
   cancelAppointment: async (appointmentId: number, branchId?: number, comment?: string) => {
     const res = await requestJson<{ data: { id: number; status: number; cancelled_at: string } }>(
       `/api/v1/appointments/${appointmentId}${qs({ branch_id: branchId, comment })}`,
@@ -214,25 +312,36 @@ export const api = {
     return res.data;
   },
 
-  getJournal: async (params: {
-    branch_id?: number;
-    patient_id?: number;
-    master_id?: number;
-    day?: string;
-    rec_status?: number;
-  }): Promise<JournalItem[]> => {
-    const res = await requestJson<{ data: JournalItem[] }>(`/api/v1/journal${qs(params)}`);
+  getJournal: async (
+    params: {
+      branch_id?: number;
+      patient_id?: number;
+      master_id?: number;
+      day?: string;
+      rec_status?: number;
+    },
+    signal?: AbortSignal,
+  ): Promise<JournalItem[]> => {
+    const res = await requestJson<{ data: JournalItem[] }>(`/api/v1/journal${qs(params)}`, {
+      signal,
+    });
     return res.data ?? [];
   },
 
-  getPatients: async (params: {
-    branch_id?: number;
-    fio?: string;
-    phone?: string;
-    id?: number;
-    limit?: number;
-  }): Promise<PatientItem[]> => {
-    const res = await requestJson<{ data: PatientItem[] }>(`/api/v1/patients${qs(params)}`);
+  getPatients: async (
+    params: {
+      branch_id?: number;
+      fio?: string;
+      phone?: string;
+      iin?: string;
+      id?: number;
+      limit?: number;
+    },
+    signal?: AbortSignal,
+  ): Promise<PatientItem[]> => {
+    const res = await requestJson<{ data: PatientItem[] }>(`/api/v1/patients${qs(params)}`, {
+      signal,
+    });
     return res.data ?? [];
   },
 
