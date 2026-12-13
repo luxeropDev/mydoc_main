@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "MyDoc — Connected Care",
+    "slug": "mydoc-connected-care",
+    "scheme": "mydoc",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "backgroundColor": "#FFF7F9"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "kz.mydoc.connectedcare"
+    },
+    "android": {
+      "package": "kz.mydoc.connectedcare",
+      "adaptiveIcon": {
+        "backgroundColor": "#B0174F",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      "expo-secure-store",
+      "expo-font"
+    ]
+  }
+}

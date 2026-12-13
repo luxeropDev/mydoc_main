@@ -1,0 +1,347 @@
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
+import { useSessionStore } from '../store/useSessionStore';
+import type {
+  BookingAvailability,
+  BookingServicesResponse,
+  BookingStaffMember,
+  Branch,
+  Country,
+  CreateAppointmentPayload,
+  CreatedAppointment,
+  DemoSession,
+  DoctorScheduleResponse,
+  DoctorStaffItem,
+  JournalItem,
+  PatientItem,
+  PatientSeeingItem,
+  PatientSource,
+  PaymentCheckItem,
+  ProtocolFields,
+  ProtocolRecord,
+  SmartVisitAnswers,
+  SmartVisitRecord,
+  SmartVisitStructuredBrief,
+  UserRole,
+} from '../types/api';
+
+export class ApiError extends Error {
+  status: number;
+  code: string;
+
+  constructor(message: string, status: number, code = 'API_ERROR') {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function resolveBaseUrl(): string {
+  const configured = process.env.EXPO_PUBLIC_API_BASE_URL?.trim();
+  if (configured && !configured.includes('localhost') && !configured.includes('127.0.0.1')) {
+    return configured.replace(/\/$/, '');
+  }
+
+  // On physical devices running Expo Go, derive LAN host from Expo debuggerHost
+  const hostUri =
+    Constants.expoConfig?.hostUri ??
+    (Constants as unknown as { manifest2?: { extra?: { expoGo?: { debuggerHost?: string } } } })
+      .manifest2?.extra?.expoGo?.debuggerHost;
+
+  if (hostUri) {
+    const host = hostUri.split(':')[0];
+    if (host && host !== 'localhost' && host !== '127.0.0.1') {
+      return `http://${host}:8000`;
+    }
+  }
+
+  if (Platform.OS === 'android') {
+    return 'http://10.0.2.2:8000';
+  }
+  return configured ? configured.replace(/\/$/, '') : 'http://localhost:8000';
+}
+
+export const API_BASE_URL = resolveBaseUrl();
+
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const url = `${API_BASE_URL}${path}`;
+  const token = useSessionStore.getState().session?.session_token;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers: {
+        Accept: 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch {
+    throw new ApiError(
+      'Нет связи с сервером MyDoc BFF. Проверьте интернет или убедитесь, что backend запущен.',
+      0,
+      'NETWORK_ERROR',
+    );
+  }
+
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+
+  if (!response.ok) {
+    if (response.status === 401 && !path.includes('/auth/demo-login')) {
+      useSessionStore.getState().logout();
+    }
+    const errObj = body as { message?: string; code?: string; detail?: string } | null;
+    const msg =
+      errObj?.message ||
+      errObj?.detail ||
+      `Ошибка сервера (${response.status}). Попробуйте ещё раз.`;
+    throw new ApiError(msg, response.status, errObj?.code || 'HTTP_ERROR');
+  }
+
+  return body as T;
+}
+
+function qs(params: Record<string, string | number | undefined | null>): string {
+  const sp = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== '') {
+      sp.append(k, String(v));
+    }
+  });
+  const str = sp.toString();
+  return str ? `?${str}` : '';
+}
+
+export const api = {
+  health: () =>
+    requestJson<{
+      status: string;
+      mydoc_configured: boolean;
+      demo_auth_enabled: boolean;
+    }>('/health'),
+
+  demoLogin: (payload: { role: UserRole; phone: string; password?: string; quick_demo?: boolean }) =>
+    requestJson<DemoSession>('/api/v1/auth/demo-login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  logout: () =>
+    requestJson<{ ok: boolean; message: string }>('/api/v1/auth/logout', {
+      method: 'POST',
+    }).catch(() => ({ ok: true, message: 'local logout' })),
+
+  getReviews: async (branchId?: number, masterId?: number) => {
+    const res = await requestJson<{ data: Array<Record<string, unknown>> }>(
+      `/api/v1/reviews${qs({ branch_id: branchId, master_id: masterId })}`,
+    );
+    return res.data ?? [];
+  },
+
+  getReviewsSummary: async (branchId: number) => {
+    const res = await requestJson<{ data: Array<Record<string, unknown>> }>(
+      `/api/v1/reviews/summary${qs({ branch_id: branchId })}`,
+    );
+    return res.data ?? [];
+  },
+
+  getBranches: async (): Promise<Branch[]> => {
+    const res = await requestJson<{ data: Branch[] }>('/api/v1/branches');
+    return res.data ?? [];
+  },
+
+  getCountries: async (): Promise<Country[]> => {
+    const res = await requestJson<{ data: Country[] }>('/api/v1/meta/countries');
+    return res.data ?? [];
+  },
+
+  getPatientSources: async (): Promise<PatientSource[]> => {
+    const res = await requestJson<{ data: PatientSource[] }>('/api/v1/meta/patient-sources');
+    return res.data ?? [];
+  },
+
+  getBookingServices: async (branchId: number, staffId?: number): Promise<BookingServicesResponse> => {
+    const res = await requestJson<{ data: BookingServicesResponse }>(
+      `/api/v1/booking/services${qs({ branch_id: branchId, staff_id: staffId })}`,
+    );
+    return res.data ?? { categories: [], services: [] };
+  },
+
+  getBookingStaff: async (branchId: number, serviceIds?: string): Promise<BookingStaffMember[]> => {
+    const res = await requestJson<{ data: BookingStaffMember[] }>(
+      `/api/v1/booking/staff${qs({ branch_id: branchId, service_ids: serviceIds })}`,
+    );
+    return res.data ?? [];
+  },
+
+  getBookingAvailability: async (
+    branchId: number,
+    serviceIds: string,
+    staffId: number,
+    datetime?: string,
+  ): Promise<BookingAvailability> => {
+    const res = await requestJson<{ data: BookingAvailability }>(
+      `/api/v1/booking/availability${qs({
+        branch_id: branchId,
+        service_ids: serviceIds,
+        staff_id: staffId,
+        datetime,
+      })}`,
+    );
+    return res.data;
+  },
+
+  createAppointment: async (payload: CreateAppointmentPayload): Promise<CreatedAppointment> => {
+    const res = await requestJson<{ data: CreatedAppointment }>('/api/v1/appointments', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return res.data;
+  },
+
+  cancelAppointment: async (appointmentId: number, branchId?: number, comment?: string) => {
+    const res = await requestJson<{ data: { id: number; status: number; cancelled_at: string } }>(
+      `/api/v1/appointments/${appointmentId}${qs({ branch_id: branchId, comment })}`,
+      { method: 'DELETE' },
+    );
+    return res.data;
+  },
+
+  getJournal: async (params: {
+    branch_id?: number;
+    patient_id?: number;
+    master_id?: number;
+    day?: string;
+    rec_status?: number;
+  }): Promise<JournalItem[]> => {
+    const res = await requestJson<{ data: JournalItem[] }>(`/api/v1/journal${qs(params)}`);
+    return res.data ?? [];
+  },
+
+  getPatients: async (params: {
+    branch_id?: number;
+    fio?: string;
+    phone?: string;
+    id?: number;
+    limit?: number;
+  }): Promise<PatientItem[]> => {
+    const res = await requestJson<{ data: PatientItem[] }>(`/api/v1/patients${qs(params)}`);
+    return res.data ?? [];
+  },
+
+  getPatientSeeing: async (params: {
+    branch_id?: number;
+    patient_id?: number;
+    user_id?: number;
+  }): Promise<{ data: PatientSeeingItem[]; api_available: boolean; notice?: string }> => {
+    return requestJson<{ data: PatientSeeingItem[]; api_available: boolean; notice?: string }>(
+      `/api/v1/patient-seeing${qs(params)}`,
+    );
+  },
+
+  getDoctorStaff: async (branchId: number): Promise<DoctorStaffItem[]> => {
+    const res = await requestJson<{ data: DoctorStaffItem[] }>(
+      `/api/v1/doctor/staff${qs({ branch_id: branchId })}`,
+    );
+    return res.data ?? [];
+  },
+
+  getDoctorSchedule: async (params: {
+    branch_id: number;
+    master_id?: number;
+    day?: string;
+  }): Promise<DoctorScheduleResponse> => {
+    const res = await requestJson<{ data: DoctorScheduleResponse }>(
+      `/api/v1/doctor/schedule${qs(params)}`,
+    );
+    return res.data ?? { appointments: [], worktime: [] };
+  },
+
+  getPaymentChecks: async (branchId?: number, patientId?: number) => {
+    return requestJson<{ data: PaymentCheckItem[]; integrations_notice: string }>(
+      `/api/v1/payments/checks${qs({ branch_id: branchId, patient_id: patientId })}`,
+    );
+  },
+
+  // --- Smart Visit (Local Killer Feature) ---
+  listSmartVisits: (params: {
+    branch_id?: number;
+    patient_id?: number;
+    doctor_id?: number;
+    appointment_id?: number;
+  }) => requestJson<SmartVisitRecord[]>(`/api/v1/smart-visit${qs(params)}`),
+
+  getSmartVisit: (id: string) => requestJson<SmartVisitRecord>(`/api/v1/smart-visit/${id}`),
+
+  createSmartVisit: (payload: {
+    branch_id: number;
+    appointment_id?: number | null;
+    patient_id?: number | null;
+    patient_name: string;
+    doctor_id?: number | null;
+    doctor_name?: string | null;
+    visit_date?: string | null;
+    answers: SmartVisitAnswers;
+  }) =>
+    requestJson<SmartVisitRecord>('/api/v1/smart-visit', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateSmartVisit: (
+    id: string,
+    payload: {
+      brief?: SmartVisitStructuredBrief;
+      doctor_notes?: string;
+      status?: 'submitted' | 'reviewed' | 'confirmed';
+    },
+  ) =>
+    requestJson<SmartVisitRecord>(`/api/v1/smart-visit/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  // --- Local Protocols (Demo Only) ---
+  listProtocols: (params: { branch_id?: number; patient_id?: number; doctor_id?: number }) =>
+    requestJson<ProtocolRecord[]>(`/api/v1/protocols${qs(params)}`),
+
+  getProtocol: (id: string) => requestJson<ProtocolRecord>(`/api/v1/protocols/${id}`),
+
+  createProtocol: (payload: {
+    branch_id: number;
+    appointment_id?: number | null;
+    smart_visit_id?: string | null;
+    patient_id?: number | null;
+    patient_name: string;
+    doctor_id?: number | null;
+    doctor_name: string;
+    visit_date: string;
+    template_type?: string;
+    status?: 'draft' | 'prepared' | 'completed';
+    fields: ProtocolFields;
+  }) =>
+    requestJson<ProtocolRecord>('/api/v1/protocols', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateProtocol: (
+    id: string,
+    payload: {
+      template_type?: string;
+      status?: 'draft' | 'prepared' | 'completed';
+      fields?: ProtocolFields;
+    },
+  ) =>
+    requestJson<ProtocolRecord>(`/api/v1/protocols/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+};
