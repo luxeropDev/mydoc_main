@@ -19,15 +19,30 @@ class Settings(BaseSettings):
     mydoc_cache_ttl_sec: int = 300
 
     # Server & Security
+    # Modes: "development" (local), "demo" (hackathon presentation), "production".
+    # Unknown values are treated as production (fail-closed).
     app_env: str = "development"
-    app_host: str = "0.0.0.0"
+    # Loopback by default. For Waydroid bind to the waydroid0 bridge IP explicitly (see DEPLOYMENT.md).
+    app_host: str = "127.0.0.1"
     app_port: int = 8000
     cors_allow_origins: str = "http://localhost:8081,http://localhost:19006,http://localhost:3000,http://127.0.0.1:8081"
     session_ttl_sec: int = 86400
     session_secret: str = ""
 
     # Demo Auth (official auth API not yet available in MyDoc v1.1)
-    demo_auth_enabled: bool = True
+    # None = auto: enabled in development/demo, ALWAYS disabled in production.
+    # Setting it to true in production is a startup error (see validate_security_config).
+    demo_auth_enabled: Optional[bool] = None
+    # "quick_demo" login (no password) is only honoured in development/demo, and only if enabled here.
+    demo_quick_login_enabled: bool = True
+    # Explicit per-role branch allowlists (comma-separated). Empty = all subscriber branches (documented limitation).
+    demo_patient_branch_ids: str = ""
+    demo_doctor_branch_ids: str = ""
+    # Login throttling (per client IP + phone)
+    login_max_failures: int = 5
+    login_lockout_sec: int = 300
+    # Disable OpenAPI/Swagger/ReDoc; forced off in production.
+    api_docs_enabled: bool = True
     demo_patient_phone: str = "+77777888888"
     demo_patient_password: str = "demo-patient-pass"
     demo_patient_name: str = "Айгерим Нурланова"
@@ -41,7 +56,7 @@ class Settings(BaseSettings):
     # Local demo storage (Smart Visit & local draft protocols only)
     local_storage_dir: str = "./data"
 
-    @field_validator("demo_patient_id", "demo_doctor_id", mode="before")
+    @field_validator("demo_patient_id", "demo_doctor_id", "demo_auth_enabled", mode="before")
     @classmethod
     def empty_str_to_none(cls, v: Any) -> Any:
         if v == "" or v is None:
@@ -55,8 +70,48 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.cors_allow_origins.split(",") if o.strip()]
 
     @property
+    def normalized_env(self) -> str:
+        env = self.app_env.strip().lower()
+        if env in {"dev", "development", "local"}:
+            return "development"
+        if env in {"demo", "hackathon"}:
+            return "demo"
+        return "production"  # prod, production, unknown -> fail-closed
+
+    @property
     def is_production(self) -> bool:
-        return self.app_env.strip().lower() in {"prod", "production"}
+        return self.normalized_env == "production"
+
+    @property
+    def demo_auth_effective(self) -> bool:
+        if self.is_production:
+            return False
+        return True if self.demo_auth_enabled is None else self.demo_auth_enabled
+
+    @property
+    def quick_login_effective(self) -> bool:
+        return (not self.is_production) and self.demo_auth_effective and self.demo_quick_login_enabled
+
+    @property
+    def docs_effective(self) -> bool:
+        return (not self.is_production) and self.api_docs_enabled
+
+    @staticmethod
+    def _parse_ids(raw: str) -> list[int]:
+        out: list[int] = []
+        for part in (raw or "").split(","):
+            part = part.strip()
+            if part.isdigit() and int(part) > 0:
+                out.append(int(part))
+        return out
+
+    @property
+    def demo_patient_branches(self) -> list[int]:
+        return self._parse_ids(self.demo_patient_branch_ids)
+
+    @property
+    def demo_doctor_branches(self) -> list[int]:
+        return self._parse_ids(self.demo_doctor_branch_ids)
 
     @property
     def has_mydoc_token(self) -> bool:
