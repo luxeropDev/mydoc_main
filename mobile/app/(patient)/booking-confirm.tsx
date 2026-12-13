@@ -9,8 +9,10 @@ import { Card } from '../../src/components/ui/Card';
 import { ErrorState, LoadingSkeleton, ScreenContainer } from '../../src/components/ui/Feedback';
 import { Input } from '../../src/components/ui/Input';
 import { api, ApiError } from '../../src/services/api';
+import { scheduleAppointmentReminder } from '../../src/services/notifications';
 import { useBookingStore } from '../../src/store/useBookingStore';
 import { useBranchStore } from '../../src/store/useBranchStore';
+import { useSessionStore } from '../../src/store/useSessionStore';
 import { colors, radii, spacing, typography } from '../../src/theme/tokens';
 import type { CreateAppointmentPayload } from '../../src/types/api';
 import { formatDateRu, formatKzt } from '../../src/utils/formatters';
@@ -19,6 +21,8 @@ export default function BookingConfirmScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const selectedBranch = useBranchStore((s) => s.selectedBranch);
+  const session = useSessionStore((s) => s.session);
+  const notificationsEnabled = useSessionStore((s) => s.notificationsEnabled);
   const {
     selectedService,
     selectedDoctor,
@@ -27,12 +31,12 @@ export default function BookingConfirmScreen() {
     setLastCreatedAppointment,
   } = useBookingStore();
 
-  const [mode, setMode] = useState<'new' | 'existing'>('new');
-  const [selectedExistingId, setSelectedExistingId] = useState<number | null>(null);
+  const hasBoundPatientId = Boolean(session?.role === 'patient' && session.patient_id);
+  const [mode, setMode] = useState<'session' | 'manual'>(hasBoundPatientId ? 'session' : 'manual');
   const [selectedSourceId, setSelectedSourceId] = useState<number | null>(null);
 
-  // New patient fields (Scenario B)
-  const [clName, setClName] = useState('');
+  // Patient fields (Scenario B — manual entry when session has no bound patient_id)
+  const [clName, setClName] = useState(session?.display_name ?? '');
   const [clDob, setClDob] = useState('');
   const [clSex, setClSex] = useState<'0' | '1'>('0');
   const [clPhone, setClPhone] = useState('7777');
@@ -53,12 +57,6 @@ export default function BookingConfirmScreen() {
     staleTime: 5 * 60 * 1000,
   });
 
-  const patientsQuery = useQuery({
-    queryKey: ['patients', 'booking-picker', selectedBranch?.id],
-    queryFn: () => api.getPatients({ branch_id: selectedBranch?.id, limit: 20 }),
-    enabled: Boolean(selectedBranch?.id) && mode === 'existing',
-  });
-
   const kzCountry = useMemo(() => {
     const list = countriesQuery.data ?? [];
     return list.find((c) => c.code === 'KZ') ?? list[0] ?? null;
@@ -72,6 +70,15 @@ export default function BookingConfirmScreen() {
     onSuccess: (created) => {
       setFormError(null);
       setLastCreatedAppointment(created);
+      if (notificationsEnabled) {
+        void scheduleAppointmentReminder({
+          appointmentId: created.id,
+          day: created.day || selectedDate,
+          timeFrom: created.time_from || selectedSlot?.from_time,
+          doctorName: selectedDoctor?.fullname ?? null,
+          serviceName: selectedService?.name ?? null,
+        });
+      }
       queryClient.invalidateQueries({ queryKey: ['journal'] });
       queryClient.invalidateQueries({ queryKey: ['booking-availability'] });
       queryClient.invalidateQueries({ queryKey: ['doctor-schedule'] });
@@ -103,11 +110,7 @@ export default function BookingConfirmScreen() {
       return;
     }
 
-    if (mode === 'existing') {
-      if (!selectedExistingId) {
-        setFormError('Выберите существующего пациента с доступом к онлайн-записи.');
-        return;
-      }
+    if (mode === 'session' && hasBoundPatientId && session?.patient_id) {
       createMutation.mutate({
         branch_id: selectedBranch.id,
         master_id: selectedDoctor.id,
@@ -116,7 +119,7 @@ export default function BookingConfirmScreen() {
         time_from: selectedSlot.from_time,
         country_id: kzCountry.id,
         source: activeSourceId,
-        cl_id: selectedExistingId,
+        cl_id: session.patient_id,
       });
       return;
     }
@@ -161,8 +164,6 @@ export default function BookingConfirmScreen() {
       cl_passport: clResident === 0 ? clPassport.trim() : undefined,
     });
   };
-
-  const onlinePatients = (patientsQuery.data ?? []).filter((p) => p.online_access === 1);
 
   return (
     <ScreenContainer edges={['top', 'bottom']}>
@@ -220,54 +221,37 @@ export default function BookingConfirmScreen() {
           </View>
 
           <Text style={[styles.sectionLabel, { marginTop: spacing.xs }]}>Данные пациента</Text>
-          <View style={styles.segment}>
-            <Pressable
-              onPress={() => setMode('new')}
-              style={[styles.segBtn, mode === 'new' && styles.segActive]}
-            >
-              <Text style={[styles.segText, mode === 'new' && styles.segTextActive]}>
-                Ввести данные
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setMode('existing')}
-              style={[styles.segBtn, mode === 'existing' && styles.segActive]}
-            >
-              <Text style={[styles.segText, mode === 'existing' && styles.segTextActive]}>
-                Выбрать из базы
-              </Text>
-            </Pressable>
-          </View>
+          {hasBoundPatientId ? (
+            <View style={styles.segment}>
+              <Pressable
+                onPress={() => setMode('session')}
+                style={[styles.segBtn, mode === 'session' && styles.segActive]}
+              >
+                <Text style={[styles.segText, mode === 'session' && styles.segTextActive]}>
+                  Мой профиль
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setMode('manual')}
+                style={[styles.segBtn, mode === 'manual' && styles.segActive]}
+              >
+                <Text style={[styles.segText, mode === 'manual' && styles.segTextActive]}>
+                  Заполнить вручную
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
 
-          {mode === 'existing' ? (
-            patientsQuery.isLoading ? (
-              <LoadingSkeleton count={2} height={54} />
-            ) : onlinePatients.length === 0 ? (
-              <Text style={styles.helperText}>
-                В выбранном филиале нет пациентов с online_access = 1. Введите данные нового пациента.
-              </Text>
-            ) : (
-              <View style={{ gap: spacing.xs }}>
-                {onlinePatients.slice(0, 8).map((p) => {
-                  const active = selectedExistingId === p.id;
-                  return (
-                    <Pressable
-                      key={p.id}
-                      onPress={() => setSelectedExistingId(p.id)}
-                      style={[styles.patientOption, active && styles.patientOptionActive]}
-                    >
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.patientName}>{p.fio}</Text>
-                        <Text style={styles.helperText}>
-                          ID: #{p.id} {p.iin_masked ? `· ИИН ${p.iin_masked}` : ''}
-                        </Text>
-                      </View>
-                      {active ? <CheckCircle2 size={18} color={colors.primary} /> : null}
-                    </Pressable>
-                  );
-                })}
+          {mode === 'session' && hasBoundPatientId && session?.patient_id ? (
+            <View style={styles.patientOptionActive}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={styles.patientName}>{session.display_name}</Text>
+                <Text style={styles.helperText}>
+                  Профиль из сессии Demo Auth · ID #{session.patient_id} · {session.phone_masked}
+                </Text>
               </View>
-            )
+              <CheckCircle2 size={18} color={colors.primary} />
+            </View>
           ) : (
             <View style={{ gap: spacing.sm }}>
               <Input
@@ -472,16 +456,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: spacing.sm,
   },
-  patientOption: {
+  patientOptionActive: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: spacing.sm,
     borderRadius: radii.md,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.background,
-  },
-  patientOptionActive: {
     borderColor: colors.primary,
     backgroundColor: colors.primarySoft,
   },
