@@ -35,8 +35,8 @@ async def list_protocols(
         patient_id=effective_patient_id,
         doctor_id=doctor_id,
     )
-    if session.allowed_branch_ids:
-        items = [p for p in items if p.branch_id in session.allowed_branch_ids]
+    allowed = set(session.allowed_branch_ids)
+    items = [p for p in items if p.branch_id in allowed]
     if session.role == "patient":
         items = [p for p in items if p.patient_id == effective_patient_id]
     return items
