@@ -53,8 +53,8 @@ class SmartVisitRecord(BaseModel):
     brief: SmartVisitStructuredBrief
     doctor_notes: str = ""
     auto_generated_notice: str = (
-        "Резюме структурировано автоматически на основе слов пациента. "
-        "Не является диагнозом и подлежит проверке врачом."
+        "Черновик сформирован детерминированным клиническим структуризатором жалоб (Privacy-by-Design, без передачи данных во внешние LLM). "
+        "Не является диагнозом или назначением и требует обязательной проверки врачом."
     )
     synced_to_mydoc: bool = False
     created_at: str
