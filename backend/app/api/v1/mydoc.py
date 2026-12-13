@@ -225,7 +225,8 @@ async def list_service_categories(
         {"branch_id": branch_id, "page": page, "limit": limit},
         use_cache=True,
     )
-    return {"data": env.data or [], "pagination": env.pagination, "source_system": "mydoc"}
+    items = _filter_allowed_branches(env.data if isinstance(env.data, list) else [], session.allowed_branch_ids)
+    return {"data": items, "pagination": env.pagination, "source_system": "mydoc"}
 
 
 @router.get("/services")
@@ -252,7 +253,8 @@ async def list_services(
         },
         use_cache=True,
     )
-    return {"data": env.data or [], "pagination": env.pagination, "source_system": "mydoc"}
+    items = _filter_allowed_branches(env.data if isinstance(env.data, list) else [], session.allowed_branch_ids)
+    return {"data": items, "pagination": env.pagination, "source_system": "mydoc"}
 
 
 @router.get("/booking/services")
@@ -394,7 +396,7 @@ async def cancel_appointment(
     session: SessionContext = Depends(get_current_session),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
-    assert_branch_access(session, branch_id)
+    assert_branch_access(session, branch_id, require_branch=True)
     await _assert_patient_owns_appointment(session, client, appointment_id, branch_id)
     env = await client.delete(
         f"appointments/{appointment_id}",
@@ -411,7 +413,7 @@ async def reschedule_appointment(
     session: SessionContext = Depends(get_current_session),
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
-    assert_branch_access(session, body.branch_id)
+    assert_branch_access(session, body.branch_id, require_branch=True)
     await _assert_patient_owns_appointment(session, client, appointment_id, body.branch_id)
 
     # Verify slot availability if branch_id is provided before sending PATCH
