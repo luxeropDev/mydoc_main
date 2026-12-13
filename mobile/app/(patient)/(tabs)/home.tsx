@@ -26,7 +26,12 @@ import { api } from '../../../src/services/api';
 import { useBranchStore } from '../../../src/store/useBranchStore';
 import { useSessionStore } from '../../../src/store/useSessionStore';
 import { colors, radii, shadows, spacing, typography } from '../../../src/theme/tokens';
-import { formatKzt, formatShortDateParts, statusColorKey } from '../../../src/utils/formatters';
+import {
+  formatKzt,
+  formatShortDateParts,
+  getNowAlmatyMinute,
+  statusColorKey,
+} from '../../../src/utils/formatters';
 
 function getGreeting(): string {
   const hour = new Date().getHours();
@@ -57,7 +62,20 @@ export default function PatientHomeScreen() {
     enabled: Boolean(selectedBranch?.id),
   });
 
-  const nearest = (journalQuery.data ?? [])[0] ?? null;
+  const notificationsQuery = useQuery({
+    queryKey: ['notifications'],
+    queryFn: api.getNotifications,
+    enabled: Boolean(session?.patient_id),
+    staleTime: 30_000,
+  });
+  const unreadCount = notificationsQuery.data?.unread ?? 0;
+
+  // Nearest = earliest appointment that has not started yet (journal is ordered by last update, not by date).
+  const nowMinute = getNowAlmatyMinute();
+  const nearest =
+    (journalQuery.data ?? [])
+      .filter((a) => Boolean(a.day) && `${a.day} ${a.time_from ?? '23:59'}` >= nowMinute)
+      .sort((a, b) => `${a.day} ${a.time_from ?? ''}`.localeCompare(`${b.day} ${b.time_from ?? ''}`))[0] ?? null;
   const latestSmartVisit = (smartVisitsQuery.data ?? [])[0] ?? null;
 
   const firstName = (session?.display_name || 'Пациент').split(' ')[0];
@@ -76,12 +94,12 @@ export default function PatientHomeScreen() {
       <View style={styles.topBar}>
         <BranchSelector />
         <Pressable
-          onPress={() => router.push('/(patient)/(tabs)/profile')}
+          onPress={() => router.push('/(patient)/notifications')}
           style={styles.bellBtn}
-          accessibilityLabel="Уведомления и профиль"
+          accessibilityLabel={unreadCount ? `Уведомления, непрочитанных: ${unreadCount}` : 'Уведомления'}
         >
           <Bell size={20} color={colors.textPrimary} />
-          <View style={styles.bellDot} />
+          {unreadCount > 0 ? <View style={styles.bellDot} /> : null}
         </Pressable>
       </View>
 
@@ -196,28 +214,28 @@ export default function PatientHomeScreen() {
       {/* 4 Quick Action Tiles (PDF Page 1 exact palette) */}
       <View style={styles.quickRow}>
         <QuickTile
-          label="Протоколы"
+          label="Документы"
           bg={colors.primaryLight}
           icon={<FileText size={22} color={colors.primary} />}
-          onPress={() => router.push('/(patient)/(tabs)/history')}
+          onPress={() => router.push({ pathname: '/(patient)/records', params: { tab: 'documents' } })}
         />
         <QuickTile
           label="Анализы"
           bg={colors.mintLight}
           icon={<FlaskConical size={22} color={colors.mint} />}
-          onPress={() => router.push('/(patient)/(tabs)/history')}
+          onPress={() => router.push({ pathname: '/(patient)/records', params: { tab: 'labs' } })}
         />
         <QuickTile
           label="Фото, УЗИ"
           bg={colors.lavenderLight}
           icon={<PlaySquare size={22} color={colors.lavender} />}
-          onPress={() => router.push('/(patient)/(tabs)/history')}
+          onPress={() => router.push({ pathname: '/(patient)/records', params: { tab: 'media' } })}
         />
         <QuickTile
           label="Оплата"
           bg={colors.peach}
           icon={<CreditCard size={22} color={colors.peachText} />}
-          onPress={() => router.push('/(patient)/(tabs)/profile')}
+          onPress={() => router.push('/(patient)/wallet')}
         />
       </View>
 
