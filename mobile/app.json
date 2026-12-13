@@ -7,9 +7,6 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "splash": {
-      "backgroundColor": "#FFF7F9"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "kz.mydoc.connectedcare"
