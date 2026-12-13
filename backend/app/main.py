@@ -1,3 +1,5 @@
+import re
+import uuid
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -32,7 +34,25 @@ def create_app() -> FastAPI:
         version="1.0.0",
         description="Тонкий серверный шлюз для мобильного приложения MyDoc (MedTech Hackathon 2026).",
         lifespan=lifespan,
+        docs_url="/docs" if settings.docs_effective else None,
+        redoc_url="/redoc" if settings.docs_effective else None,
+        openapi_url="/openapi.json" if settings.docs_effective else None,
     )
+
+    _rid_ok = re.compile(r"^[A-Za-z0-9\-_.]{8,64}$")
+
+    @app.middleware("http")
+    async def request_context(request: Request, call_next):
+        incoming = request.headers.get("x-request-id", "")
+        rid = incoming if _rid_ok.match(incoming) else uuid.uuid4().hex
+        request.state.request_id = rid
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = rid
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     origins = settings.cors_origins_list
     app.add_middleware(
@@ -92,8 +112,8 @@ def create_app() -> FastAPI:
             "status": "ok",
             "service": "mydoc-connected-care-bff",
             "mydoc_configured": s.has_mydoc_token,
-            "rate_limit_interval_sec": s.mydoc_rate_limit_interval_sec,
-            "demo_auth_enabled": s.demo_auth_enabled,
+            "demo_auth_enabled": s.demo_auth_effective,
+            "env": s.normalized_env,
         }
 
     app.include_router(auth.router, prefix="/api/v1")
