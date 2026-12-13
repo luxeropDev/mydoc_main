@@ -50,12 +50,13 @@ gen = lambda: secrets.token_urlsafe(12)  # 16 chars, ~96 bits
 with open(sys.argv[1], "w") as f:
     f.write("# Jury credentials for the PUBLIC demo. Share privately, never commit.\n")
     f.write(f"DEMO_PATIENT_PASSWORD={gen()}\nDEMO_DOCTOR_PASSWORD={gen()}\n")
+    # own signing key: demo sessions are never valid on a live BFF that uses backend/.env
+    f.write(f"DEMO_SESSION_SECRET={secrets.token_urlsafe(48)}\n")
 EOF
   echo "created $DEMO_ENV (mode 600). Passwords: see the file; give them to the jury privately."
 }
 
 start_bff() {
-  [[ -f "$ROOT/backend/.env" ]] || { echo "backend/.env missing: cp backend/.env.example backend/.env and fill it"; exit 1; }
   [[ -f "$DEMO_ENV" ]] || { echo "no $DEMO_ENV — run: scripts/demo-public.sh init"; exit 1; }
   [[ -x "$ROOT/backend/.venv/bin/uvicorn" ]] || { echo "backend/.venv missing (see docs/DEMO_DEPLOYMENT_GUIDE.md)"; exit 1; }
   mkdir -p "$RUN"; chmod 700 "$RUN"
@@ -64,17 +65,22 @@ start_bff() {
     echo "already running — 'status' or 'stop' first"; exit 1
   fi
   # Never tunnel a port that some other service already owns (it would be published instead of the BFF).
-  if ss -ltn "sport = :$BFF_PORT" | grep -q LISTEN; then
+  if ! "$ROOT/backend/.venv/bin/python" -c "import socket,sys; s=socket.socket(); s.bind(('127.0.0.1', int(sys.argv[1])))" "$BFF_PORT" 2>/dev/null; then
     echo "port $BFF_PORT is already in use by another process — choose BFF_PORT=..."; exit 1
   fi
 
   set -a; # shellcheck disable=SC1090
   source "$DEMO_ENV"; set +a
+  if [[ -z "${DEMO_SESSION_SECRET:-}" ]]; then  # files created by an older init
+    DEMO_SESSION_SECRET="$("$ROOT/backend/.venv/bin/python" -c 'import secrets; print(secrets.token_urlsafe(48))')"
+    printf 'DEMO_SESSION_SECRET=%s\n' "$DEMO_SESSION_SECRET" >>"$DEMO_ENV"
+  fi
   mkdir -p "$DEMO_DATA"; chmod 700 "$DEMO_DATA"
   (
     cd "$ROOT/backend"
     APP_ENV=demo PUBLIC_DEMO=true DEMO_QUICK_LOGIN_ENABLED=false API_DOCS_ENABLED=false \
     MYDOC_MODE=synthetic MYDOC_API_TOKEN= DEMO_PATIENT_ID= DEMO_DOCTOR_ID= LOCAL_STORAGE_DIR="$DEMO_DATA" \
+    SESSION_SECRET="$DEMO_SESSION_SECRET" MYDOC_LIVE_WRITES_ENABLED=false \
     DEMO_PATIENT_PASSWORD="$DEMO_PATIENT_PASSWORD" DEMO_DOCTOR_PASSWORD="$DEMO_DOCTOR_PASSWORD" \
     nohup .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port "$BFF_PORT" \
       --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-server-header \
@@ -114,11 +120,11 @@ cmd_start() {
   local cf; cf="$(find_cloudflared)"
   start_bff
 
-  nohup "$cf" tunnel --no-autoupdate --url "http://127.0.0.1:$BFF_PORT" >"$RUN/tunnel.log" 2>&1 &
+  nohup "$cf" tunnel --no-autoupdate --protocol "${TUNNEL_PROTOCOL:-http2}" --url "http://127.0.0.1:$BFF_PORT" >"$RUN/tunnel.log" 2>&1 &
   echo $! >"$RUN/tunnel.pid"
   local url=""
   for _ in $(seq 1 60); do
-    url="$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$RUN/tunnel.log" | head -1 || true)"
+    url="$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$RUN/tunnel.log" | grep -v '//api\.' | head -1 || true)"
     [[ -n "$url" ]] && break
     pid_alive "$RUN/tunnel.pid" || { echo "cloudflared exited:"; tail -5 "$RUN/tunnel.log"; exit 1; }
     sleep 1
@@ -158,7 +164,7 @@ stop_pid() {  # stop only a process we started, and only if its cmdline still ma
   local f="$1" pattern="$2"
   if pid_alive "$f"; then
     local pid; pid="$(cat "$f")"
-    if tr '\0' ' ' <"/proc/$pid/cmdline" | grep -q -- "$pattern"; then
+    if ps -p "$pid" -o command= 2>/dev/null | grep -q -- "$pattern"; then
       kill "$pid"; for _ in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; sleep 0.25; done
       echo "stopped $pattern (pid $pid)"
     else
