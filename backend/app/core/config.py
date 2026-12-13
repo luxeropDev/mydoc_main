@@ -11,18 +11,20 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # MyDoc API
+    # MyDoc API (official limit: max 1 request per 2 seconds)
     mydoc_api_base_url: str = "https://api.my-doc.kz/api"
     mydoc_api_token: str = ""
-    mydoc_rate_limit_interval_sec: float = 0.35
+    mydoc_rate_limit_interval_sec: float = 2.0
     mydoc_request_timeout_sec: float = 20.0
     mydoc_cache_ttl_sec: int = 300
 
-    # Server
+    # Server & Security
     app_env: str = "development"
     app_host: str = "0.0.0.0"
     app_port: int = 8000
-    cors_allow_origins: str = "*"
+    cors_allow_origins: str = "http://localhost:8081,http://localhost:19006,http://localhost:3000,http://127.0.0.1:8081"
+    session_ttl_sec: int = 86400
+    session_secret: str = ""
 
     # Demo Auth (official auth API not yet available in MyDoc v1.1)
     demo_auth_enabled: bool = True
