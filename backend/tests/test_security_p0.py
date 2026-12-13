@@ -107,6 +107,7 @@ def _build_isolated_app(tmp_path: Path):
             patient_name="Пациент 101",
             doctor_name="Врач",
             visit_date="2026-12-15",
+            status="completed_local",
             fields=ProtocolFields(complaints="Свои жалобы"),
         )
     )
@@ -117,6 +118,7 @@ def _build_isolated_app(tmp_path: Path):
             patient_name="Чужой Пациент 202",
             doctor_name="Врач",
             visit_date="2026-12-15",
+            status="completed_local",
             fields=ProtocolFields(complaints="Чужие жалобы"),
         )
     )
