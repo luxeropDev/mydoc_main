@@ -275,6 +275,15 @@ export interface ProtocolFields {
   follow_up: string;
 }
 
+export type ProtocolStatus = 'draft' | 'prepared' | 'completed_local';
+export type ProtocolTemplateCode = 'specialist' | 'ultrasound' | 'consultation' | 'certificate';
+
+export interface ProtocolTemplate {
+  code: ProtocolTemplateCode;
+  label: string;
+  fields: Partial<Record<keyof ProtocolFields, string>>;
+}
+
 export interface ProtocolRecord {
   id: string;
   branch_id: number;
@@ -286,9 +295,13 @@ export interface ProtocolRecord {
   doctor_name: string;
   visit_date: string;
   template_type: string;
-  status: 'draft' | 'prepared' | 'completed';
+  template_code: ProtocolTemplateCode;
+  status: ProtocolStatus;
+  sync_status: 'not_synced';
+  ai_assisted: boolean;
   fields: ProtocolFields;
   synced_to_mydoc: false;
+  source_system: 'local';
   disclaimer: string;
   created_at: string;
   updated_at: string;
@@ -303,4 +316,96 @@ export interface PaymentCheckItem {
   url?: string | null;
   status: number;
   branch_id: number;
+}
+
+// --- Local sections (not available in MyDoc API v1.1) ---
+export type LocalRecordKind = 'lab_result' | 'document' | 'media' | 'payment' | 'bonus';
+
+export interface LabAnalyte {
+  name: string;
+  value: string;
+  unit: string;
+  ref: string;
+  flag: 'normal' | 'high' | 'low';
+}
+
+export interface LocalRecord {
+  id: string;
+  kind: LocalRecordKind;
+  branch_id: number;
+  patient_id: number;
+  appointment_id: number | null;
+  protocol_id: string | null;
+  title: string;
+  category: string;
+  status: string;
+  record_date: string;
+  amount: number | null;
+  payload: {
+    analytes?: LabAnalyte[];
+    body?: string;
+    media_type?: 'image' | 'video';
+    file_url?: string;
+    method?: string;
+    doctor_name?: string;
+    disclaimer?: string;
+  };
+  demo: boolean;
+  source_system: 'local';
+}
+
+export interface LocalRecordsResponse {
+  data: LocalRecord[];
+  balance?: number;
+  source_system: 'local';
+  demo_notice: string;
+  branch_id: number;
+}
+
+export interface AppNotification {
+  id: string;
+  branch_id: number;
+  kind:
+    | 'booking_created'
+    | 'booking_cancelled'
+    | 'booking_rescheduled'
+    | 'reminder'
+    | 'document_new'
+    | 'protocol_ready';
+  title: string;
+  body: string;
+  channel_whatsapp: 'not_configured' | 'sent' | 'failed';
+  related_id: string | null;
+  is_read: boolean;
+  created_at: string;
+}
+
+// --- MyDoc AI — Protocol Assistant ---
+export interface AIProtocolDraft {
+  complaints: string;
+  anamnesis: string;
+  objective_exam: string;
+  examination_results: string;
+  doctor_conclusion: string;
+  recommendations: string;
+}
+
+export interface AIStructureResponse {
+  success: boolean;
+  draft: AIProtocolDraft;
+  clarification_needed: string[];
+  removed_fields: string[];
+  ai_generated: true;
+  status: 'draft';
+  provider: string;
+  model: string;
+  notice: string;
+}
+
+export interface AIStatus {
+  enabled: boolean;
+  configured: boolean;
+  provider: string;
+  model: string;
+  message: string;
 }
