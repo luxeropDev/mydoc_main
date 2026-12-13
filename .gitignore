@@ -42,8 +42,25 @@ Thumbs.db
 *.log
 
 # Audit additions: never ship local DBs / QA artifacts with personal data
-backend/data/
+# (contents ignored, directory kept via .gitkeep; a bare `backend/data/` would block the negation)
+backend/data/*
 !backend/data/.gitkeep
 artifacts/qa/**/*.log
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
 *.sqlite
 *.sqlite3
+*.bak
+*.dump
+# any env file except the committed examples
+.env.*
+!.env.example
+**/.env.*
+!**/.env.example
+# public-demo runtime state (tunnel URL, pids, logs)
+.demo-run/
+# release builds
+release/
+*.zip
