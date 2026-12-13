@@ -352,3 +352,10 @@ npm run typecheck
 ## Лицензия
 
 Проект распространяется по лицензии MIT (см. [mobile/LICENSE](mobile/LICENSE)).
+
+
+---
+## Аудит 2026-12-13 (ветка `audit/hardening-2026-12`)
+Актуальные документы: [SECURITY](docs/SECURITY.md) · [THREAT_MODEL](docs/THREAT_MODEL.md) · [DEPLOYMENT](docs/DEPLOYMENT.md) · [QA_REPORT](docs/QA_REPORT.md) · [API matrix](docs/API_INTEGRATION_MATRIX.md) · [Traceability](docs/REQUIREMENTS_TRACEABILITY.md) · [Demo](docs/DEMO_GUIDE.md) · [Ограничения](docs/KNOWN_LIMITATIONS.md).
+`APP_ENV`: `development` | `demo` | `production` (неизвестное значение = production; в production demo-вход отключён).
+Тесты: `cd backend && .venv/bin/python -m pytest -q` (62 passed на 2026-12-13).
