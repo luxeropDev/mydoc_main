@@ -55,6 +55,10 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.cors_allow_origins.split(",") if o.strip()]
 
     @property
+    def is_production(self) -> bool:
+        return self.app_env.strip().lower() in {"prod", "production"}
+
+    @property
     def has_mydoc_token(self) -> bool:
         tok = self.mydoc_api_token.strip()
         return bool(tok) and tok != "replace-with-your-mydoc-subscriber-token"
