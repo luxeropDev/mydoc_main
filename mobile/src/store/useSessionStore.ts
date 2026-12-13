@@ -2,6 +2,14 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
 import type { DemoSession, UserRole } from '../types/api';
+import { queryClient } from '../services/queryClient';
+import { useBranchStore } from './useBranchStore';
+
+// Wipes every in-memory trace of the previous user (server-state cache, branch & booking selections).
+function clearUserScopedState(): void {
+  queryClient.clear();
+  useBranchStore.getState().clearBranch();
+}
 
 const SESSION_KEY = 'mydoc_secure_session_v1';
 const NOTIFICATIONS_KEY = 'mydoc_local_notifications_enabled_v1';
@@ -69,6 +77,7 @@ export const useSessionStore = create<SessionState>((set) => ({
   setRole: (role) => set({ selectedRole: role }),
 
   setSession: (session) => {
+    clearUserScopedState();
     void secureSet(SESSION_KEY, JSON.stringify(session));
     set({
       session,
@@ -151,6 +160,7 @@ export const useSessionStore = create<SessionState>((set) => ({
   },
 
   logout: () => {
+    clearUserScopedState();
     void secureDelete(SESSION_KEY);
     set({
       session: null,
