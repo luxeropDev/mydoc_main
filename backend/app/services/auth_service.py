@@ -1,5 +1,6 @@
 import hmac
 import time
+import uuid
 from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.security import SessionContext, issue_session_token
@@ -76,6 +77,7 @@ async def perform_demo_login(req: DemoLoginRequest, client: MyDocClient) -> Demo
         allowed_branch_ids=allowed_branch_ids,
         demo_mode=True,
         exp=exp,
+        jti=uuid.uuid4().hex,
     )
     token = issue_session_token(ctx)
     return DemoSessionResponse(
