@@ -40,3 +40,10 @@ Thumbs.db
 .vscode/
 .idea/
 *.log
+
+# Audit additions: never ship local DBs / QA artifacts with personal data
+backend/data/
+!backend/data/.gitkeep
+artifacts/qa/**/*.log
+*.sqlite
+*.sqlite3
