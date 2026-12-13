@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BranchSelector } from '../../../src/components/domain/BranchSelector';
+import { DateSelector } from '../../../src/components/domain/DomainCards';
 import { Badge, StatusPill } from '../../../src/components/ui/Badge';
 import { Card } from '../../../src/components/ui/Card';
 import {
@@ -18,6 +19,7 @@ import { useSessionStore } from '../../../src/store/useSessionStore';
 import { colors, radii, shadows, spacing, typography } from '../../../src/theme/tokens';
 import {
   formatDateRu,
+  getNextAlmatyDays,
   getTodayAlmatyIso,
   statusColorKey,
 } from '../../../src/utils/formatters';
@@ -33,9 +35,9 @@ export default function DoctorScheduleScreen() {
   const router = useRouter();
   const selectedBranch = useBranchStore((s) => s.selectedBranch);
   const { session, selectedDoctorId, selectedDoctorName, setActiveDoctor } = useSessionStore();
-  const [dateFilter, setDateFilter] = useState<'all' | 'today'>('all');
-
   const todayIso = getTodayAlmatyIso();
+  const [selectedDay, setSelectedDay] = useState<string>(todayIso);
+  const dayOptions = useMemo(() => getNextAlmatyDays(14), []);
 
   const staffQuery = useQuery({
     queryKey: ['doctor-staff', selectedBranch?.id],
@@ -44,12 +46,12 @@ export default function DoctorScheduleScreen() {
   });
 
   const scheduleQuery = useQuery({
-    queryKey: ['doctor-schedule', selectedBranch?.id, selectedDoctorId, dateFilter],
+    queryKey: ['doctor-schedule', selectedBranch?.id, selectedDoctorId, selectedDay],
     queryFn: () =>
       api.getDoctorSchedule({
         branch_id: selectedBranch!.id,
         master_id: selectedDoctorId ?? undefined,
-        day: dateFilter === 'today' ? todayIso : undefined,
+        day: selectedDay,
       }),
     enabled: Boolean(selectedBranch?.id),
   });
@@ -126,25 +128,11 @@ export default function DoctorScheduleScreen() {
         </View>
 
         <View style={styles.body}>
-          {/* Date filter chips */}
-          <View style={styles.filterRow}>
-            <Pressable
-              onPress={() => setDateFilter('all')}
-              style={[styles.filterChip, dateFilter === 'all' && styles.filterChipActive]}
-            >
-              <Text style={[styles.filterText, dateFilter === 'all' && styles.filterTextActive]}>
-                Все даты
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setDateFilter('today')}
-              style={[styles.filterChip, dateFilter === 'today' && styles.filterChipActive]}
-            >
-              <Text style={[styles.filterText, dateFilter === 'today' && styles.filterTextActive]}>
-                Сегодня · {formatDateRu(todayIso)}
-              </Text>
-            </Pressable>
-          </View>
+          {/* Day picker (MyDoc schedule is published up to 25.12.2026) */}
+          <Text style={styles.filterText}>
+            {selectedDay === todayIso ? 'Сегодня' : 'Дата'} · {formatDateRu(selectedDay)}
+          </Text>
+          <DateSelector dates={dayOptions} selectedDate={selectedDay} onSelect={setSelectedDay} />
 
           {/* Doctor staff filter */}
           {(staffQuery.data ?? []).length > 0 ? (
@@ -195,9 +183,9 @@ export default function DoctorScheduleScreen() {
           ) : appointments.length === 0 ? (
             <EmptyState
               title="Записей не найдено"
-              description="MyDoc API не вернул активных записей по выбранному фильтру."
-              actionLabel={dateFilter === 'today' ? 'Показать все даты' : undefined}
-              onAction={dateFilter === 'today' ? () => setDateFilter('all') : undefined}
+              description={`MyDoc не вернул активных записей на ${formatDateRu(selectedDay)}${worktime.length ? `, врачи по графику: ${worktime.length} смен.` : '.'}`}
+              actionLabel={selectedDay !== todayIso ? 'Вернуться к сегодня' : undefined}
+              onAction={selectedDay !== todayIso ? () => setSelectedDay(todayIso) : undefined}
             />
           ) : (
             <View style={styles.timeline}>
