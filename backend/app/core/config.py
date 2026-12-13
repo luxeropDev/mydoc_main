@@ -56,6 +56,29 @@ class Settings(BaseSettings):
     # Local demo storage (Smart Visit & local draft protocols only)
     local_storage_dir: str = "./data"
 
+    # Local DEMO sections (lab results, documents, media, demo payments, bonuses) seeded with
+    # synthetic data marked DEMO. Never presented as MyDoc data.
+    demo_records_enabled: bool = True
+
+    # AI Protocol Assistant (MyDoc AI). Key lives ONLY here (backend .env), never in Expo.
+    ai_enabled: bool = False
+    ai_provider: str = "ollama"  # ollama | gemini | openai
+    ai_api_key: str = ""
+    ai_model: str = ""
+    ai_base_url: str = ""  # optional override (e.g. http://127.0.0.1:11434 for Ollama)
+    ai_timeout_seconds: float = 90.0
+    ai_max_input_length: int = 12000
+    ai_max_output_bytes: int = 32000
+    ai_rate_limit_per_minute: int = 6
+
+    # WhatsApp via Green API: not wired in this build (no credentials issued). Kept for status reporting.
+    green_api_instance_id: str = ""
+    green_api_token: str = ""
+
+    @property
+    def green_api_configured(self) -> bool:
+        return bool(self.green_api_instance_id.strip() and self.green_api_token.strip())
+
     @field_validator("demo_patient_id", "demo_doctor_id", "demo_auth_enabled", mode="before")
     @classmethod
     def empty_str_to_none(cls, v: Any) -> Any:
