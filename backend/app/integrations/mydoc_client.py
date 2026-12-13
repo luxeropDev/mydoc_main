@@ -17,7 +17,20 @@ from app.integrations.response_parser import MyDocEnvelope, parse_mydoc_response
 logger = get_logger(__name__)
 
 
-_SENSITIVE_PARAM_KEYS = {"iin", "phone", "cl_iin", "cl_phone", "cl_passport", "password", "token"}
+_SENSITIVE_PARAM_KEYS = {
+    "iin",
+    "phone",
+    "fio",
+    "cl_name",
+    "cl_dob",
+    "cl_iin",
+    "cl_phone",
+    "cl_passport",
+    "password",
+    "token",
+    "authorization",
+    "session_token",
+}
 
 
 def _sanitize_log_params(params: dict[str, Any]) -> dict[str, Any]:
