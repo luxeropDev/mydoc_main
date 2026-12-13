@@ -1,5 +1,8 @@
+import re
+import threading
+import time
 from typing import Any, Optional
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Header, Query
 
 from app.core.exceptions import AppError, MyDocBusinessError, MyDocNotFoundError
 from app.core.security import (
@@ -9,14 +12,23 @@ from app.core.security import (
     get_current_session,
     require_role,
 )
+from app.core.exceptions import MyDocUpstreamError
 from app.integrations.mydoc_client import MyDocClient, get_mydoc_client
+from app.services.local_records_service import LocalRecordsService, get_local_records_service
 from app.schemas.booking import (
     CreateAppointmentRequest,
     CreatePatientRequest,
     RescheduleAppointmentRequest,
 )
 from app.utils.privacy import mask_iin, mask_phone
-from app.utils.time_utils import ts_to_almaty_date, ts_to_almaty_datetime, ts_to_almaty_time
+from app.utils.time_utils import (
+    almaty_day_start_ts,
+    format_almaty_date,
+    now_almaty,
+    ts_to_almaty_date,
+    ts_to_almaty_datetime,
+    ts_to_almaty_time,
+)
 
 router = APIRouter(tags=["MyDoc API Proxy"])
 
@@ -322,11 +334,64 @@ async def get_booking_availability(
     return {"data": env.data, "source_system": "mydoc"}
 
 
+class _IdempotencyStore:
+    """Prevents duplicate POST /appointments when the client retries after a network error.
+
+    Keyed by (session subject, Idempotency-Key). In-process only (documented limitation).
+    """
+
+    TTL_SEC = 15 * 60
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._done: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._inflight: set[str] = set()
+
+    def begin(self, key: str) -> Optional[dict[str, Any]]:
+        now = time.monotonic()
+        with self._lock:
+            for k in [k for k, (ts, _) in self._done.items() if now - ts > self.TTL_SEC]:
+                self._done.pop(k, None)
+            if key in self._done:
+                return self._done[key][1]
+            if key in self._inflight:
+                raise AppError(
+                    "Запись уже отправляется. Дождитесь ответа.", status_code=409, code="BOOKING_IN_PROGRESS"
+                )
+            self._inflight.add(key)
+            return None
+
+    def finish(self, key: str, result: Optional[dict[str, Any]]) -> None:
+        with self._lock:
+            self._inflight.discard(key)
+            if result is not None:
+                self._done[key] = (time.monotonic(), result)
+
+    def reset(self) -> None:
+        with self._lock:
+            self._done.clear()
+            self._inflight.clear()
+
+
+booking_idempotency = _IdempotencyStore()
+_IDEMPOTENCY_KEY_RE = re.compile(r"^[A-Za-z0-9\-_]{8,64}$")
+
+
+def _validated_created_appointment(data: Any) -> dict[str, Any]:
+    """Success is shown to the user only when MyDoc returned a real appointment id."""
+    if not isinstance(data, dict) or not isinstance(data.get("id"), int) or data["id"] <= 0:
+        raise MyDocUpstreamError("MyDoc не подтвердил создание записи. Проверьте журнал перед повторной попыткой.")
+    # The per-appointment token is a MyDoc secret for the record: never forwarded to the app.
+    return {k: v for k, v in data.items() if k != "token"}
+
+
 @router.post("/appointments")
 async def create_appointment(
     body: CreateAppointmentRequest,
     session: SessionContext = Depends(get_current_session),
     client: MyDocClient = Depends(get_mydoc_client),
+    notifier: LocalRecordsService = Depends(get_local_records_service),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
 ) -> dict:
     assert_branch_access(session, body.branch_id, require_branch=True)
     if session.role == "patient":
@@ -345,46 +410,79 @@ async def create_appointment(
                 status_code=422,
                 code="VALIDATION_ERROR",
             )
-    payload = body.to_mydoc_payload()
-    env = await client.post("appointments", json_body=payload)
-    client.invalidate_cache("bookingservices")
-    return {"data": env.data, "source_system": "mydoc"}
+
+    idem_key: Optional[str] = None
+    if idempotency_key:
+        if not _IDEMPOTENCY_KEY_RE.match(idempotency_key):
+            raise AppError("Некорректный Idempotency-Key.", status_code=422, code="VALIDATION_ERROR")
+        subject = session.patient_id if session.role == "patient" else (session.doctor_id or session.phone_masked)
+        idem_key = f"{session.role}:{subject}:{idempotency_key}"
+        replay = booking_idempotency.begin(idem_key)
+        if replay is not None:
+            return {**replay, "idempotent_replay": True}
+
+    result: Optional[dict[str, Any]] = None
+    try:
+        env = await client.post("appointments", json_body=body.to_mydoc_payload())
+        created = _validated_created_appointment(env.data)
+        result = {"data": created, "source_system": "mydoc"}
+    finally:
+        if idem_key:
+            booking_idempotency.finish(idem_key, result)
+        client.invalidate_cache("bookingservices")
+
+    patient_for_notice = created.get("patient_id") or body.cl_id
+    notifier.notify(
+        recipient_role="patient",
+        recipient_id=patient_for_notice,
+        branch_id=body.branch_id,
+        kind="booking_created",
+        title="Запись подтверждена в MyDoc",
+        body=f"{created.get('day') or body.day} в {created.get('time_from') or body.time_from}. Номер записи #{created['id']}.",
+        related_id=str(created["id"]),
+    )
+    return result
 
 
-async def _assert_patient_owns_appointment(
+async def _assert_appointment_access(
     session: SessionContext,
     client: MyDocClient,
     appointment_id: int,
     branch_id: Optional[int],
-) -> None:
-    """For patient sessions, verifies that appointment_id belongs to session.patient_id."""
-    if session.role == "doctor":
-        return
-    effective_patient_id = assert_patient_access(session, None)
+) -> dict[str, Any]:
+    """Fail-closed ownership check for PATCH/DELETE on an appointment (doctor AND patient).
+
+    Looks the appointment up by ID in MyDoc /journal (``id`` filter, API v1.1 §7.1) inside the
+    requested, already-authorized branch and verifies that:
+      * the record exists and its branch_id equals the requested branch_id;
+      * that branch is in the session allowlist (client-supplied branch_id is never trusted alone);
+      * for patient sessions, the record belongs to session.patient_id.
+    Any doubt -> 403. Returns the raw journal record.
+    """
+    if branch_id is None:
+        raise AppError("Не указан разрешённый филиал.", status_code=403, code="FORBIDDEN_BRANCH")
+    effective_patient_id = assert_patient_access(session, None) if session.role == "patient" else None
     journal_env = await client.get(
         "journal",
-        {
-            "branch_id": branch_id,
-            "patient_id": effective_patient_id,
-            "rec_status": 1,
-        },
+        {"id": appointment_id, "branch_id": branch_id, "patient_id": effective_patient_id},
         use_cache=False,
     )
     items = journal_env.data if isinstance(journal_env.data, list) else []
     allowed_branches = set(session.allowed_branch_ids)
-    owns = any(
-        isinstance(item, dict)
-        and item.get("id") == appointment_id
-        and item.get("patient_id") == effective_patient_id
-        and (item.get("branch_id") is None or int(item["branch_id"]) in allowed_branches)
-        for item in items
+    for item in items:
+        if not isinstance(item, dict) or item.get("id") != appointment_id:
+            continue
+        item_branch = item.get("branch_id")
+        if item_branch is None or int(item_branch) != int(branch_id) or int(item_branch) not in allowed_branches:
+            break
+        if session.role == "patient" and item.get("patient_id") != effective_patient_id:
+            break
+        return item
+    raise AppError(
+        "Запись не найдена в разрешённом филиале или доступ к ней запрещён.",
+        status_code=403,
+        code="FORBIDDEN_APPOINTMENT",
     )
-    if not owns:
-        raise AppError(
-            "Запись не найдена среди ваших записей или доступ к ней запрещён.",
-            status_code=403,
-            code="FORBIDDEN_PATIENT_DATA",
-        )
 
 
 @router.delete("/appointments/{appointment_id}")
@@ -395,14 +493,24 @@ async def cancel_appointment(
     comment: Optional[str] = Query(default=None, max_length=255),
     session: SessionContext = Depends(get_current_session),
     client: MyDocClient = Depends(get_mydoc_client),
+    notifier: LocalRecordsService = Depends(get_local_records_service),
 ) -> dict:
     assert_branch_access(session, branch_id, require_branch=True)
-    await _assert_patient_owns_appointment(session, client, appointment_id, branch_id)
+    record = await _assert_appointment_access(session, client, appointment_id, branch_id)
     env = await client.delete(
         f"appointments/{appointment_id}",
         params={"branch_id": branch_id, "calling_res": calling_res, "comment": comment},
     )
     client.invalidate_cache("bookingservices")
+    notifier.notify(
+        recipient_role="patient",
+        recipient_id=record.get("patient_id"),
+        branch_id=int(branch_id),
+        kind="booking_cancelled",
+        title="Запись отменена в MyDoc",
+        body=f"Запись #{appointment_id} отменена.",
+        related_id=str(appointment_id),
+    )
     return {"data": env.data, "source_system": "mydoc"}
 
 
@@ -412,9 +520,10 @@ async def reschedule_appointment(
     body: RescheduleAppointmentRequest,
     session: SessionContext = Depends(get_current_session),
     client: MyDocClient = Depends(get_mydoc_client),
+    notifier: LocalRecordsService = Depends(get_local_records_service),
 ) -> dict:
     assert_branch_access(session, body.branch_id, require_branch=True)
-    await _assert_patient_owns_appointment(session, client, appointment_id, body.branch_id)
+    record = await _assert_appointment_access(session, client, appointment_id, body.branch_id)
 
     # Verify slot availability if branch_id is provided before sending PATCH
     if body.branch_id is not None:
@@ -444,6 +553,15 @@ async def reschedule_appointment(
 
     env = await client.patch(f"appointments/{appointment_id}", json_body=body.to_mydoc_payload())
     client.invalidate_cache("bookingservices")
+    notifier.notify(
+        recipient_role="patient",
+        recipient_id=record.get("patient_id"),
+        branch_id=int(body.branch_id),
+        kind="booking_rescheduled",
+        title="Запись перенесена в MyDoc",
+        body=f"Запись #{appointment_id}: {body.day} в {body.time_from}.",
+        related_id=str(appointment_id),
+    )
     return {"data": env.data, "source_system": "mydoc"}
 
 
@@ -661,12 +779,18 @@ async def get_doctor_schedule(
     client: MyDocClient = Depends(get_mydoc_client),
 ) -> dict:
     assert_branch_access(session, branch_id)
+    # Always scope to one Asia/Almaty day: without a day filter MyDoc /worktime returns its oldest
+    # records first (months-old schedule), and /journal returns unrelated days.
+    effective_day = (day or "").strip()[:10] or format_almaty_date(now_almaty())
+    day_ts = almaty_day_start_ts(effective_day)
+    if day_ts is None:
+        raise AppError("Дата должна быть в формате YYYY-MM-DD.", status_code=422, code="VALIDATION_ERROR")
     journal_env = await client.get(
         "journal",
         {
             "branch_id": branch_id,
             "master_id": master_id,
-            "day": day,
+            "day": effective_day,
             "rec_status": 1,
         },
         use_cache=False,
@@ -675,7 +799,7 @@ async def get_doctor_schedule(
     try:
         wt_env = await client.get(
             "worktime",
-            {"branch_id": branch_id, "user_id": master_id, "limit": 50},
+            {"branch_id": branch_id, "user_id": master_id, "day": day_ts, "limit": 100},
             use_cache=True,
             cache_ttl_sec=120,
         )
@@ -700,15 +824,16 @@ async def get_doctor_schedule(
     raw_appointments = [item for item in (journal_env.data or []) if isinstance(item, dict)]
     # Skip 2 catalog requests (services + users) when schedule has no appointments
     service_map, user_map = await _load_branch_maps(client, branch_id) if raw_appointments else ({}, {})
-    appointments = [
-        _normalize_journal_item(item, service_map=service_map, user_map=user_map)
-        for item in raw_appointments
-    ]
+    appointments = sorted(
+        (_normalize_journal_item(item, service_map=service_map, user_map=user_map) for item in raw_appointments),
+        key=lambda a: (a.get("day") or "", a.get("time_from") or ""),
+    )
 
     return {
         "data": {
             "appointments": appointments,
             "worktime": worktime_items,
+            "day": effective_day,
         },
         "source_system": "mydoc",
     }
