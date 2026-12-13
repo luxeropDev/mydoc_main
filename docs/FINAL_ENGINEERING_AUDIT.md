@@ -1,3 +1,5 @@
+> **Исторический документ (до аудита 2026-12-13).** Актуальные статусы — `QA_REPORT.md`, `SECURITY.md`, `KNOWN_LIMITATIONS.md`. Заявление о физической проверке iPhone 8 здесь не подтверждено аудитом и противоречит `FINAL_IMPLEMENTATION_REPORT.md` / `README_SCREENSHOTS.md` (NOT TESTED / Pending).
+
 # MyDoc — Connected Care: Final Engineering Audit & QA Report
 
 Дата проведения: 2026-12-13  
