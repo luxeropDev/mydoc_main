@@ -57,6 +57,16 @@ CREATE INDEX IF NOT EXISTS idx_protocols_branch ON local_protocols(branch_id);
 CREATE INDEX IF NOT EXISTS idx_protocols_patient ON local_protocols(patient_id);
 CREATE INDEX IF NOT EXISTS idx_protocols_doctor ON local_protocols(doctor_id);
 CREATE INDEX IF NOT EXISTS idx_protocols_updated ON local_protocols(updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS revoked_tokens (
+    token_hash TEXT PRIMARY KEY,
+    role TEXT NOT NULL,
+    subject TEXT NOT NULL DEFAULT '',
+    expires_at INTEGER NOT NULL,
+    revoked_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_revoked_tokens_expires ON revoked_tokens(expires_at);
 """
 
 
@@ -79,7 +89,6 @@ class LocalSQLiteStore:
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self._db_path), timeout=10.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA foreign_keys=ON;")
         conn.execute("PRAGMA busy_timeout=5000;")
         return conn
@@ -88,6 +97,7 @@ class LocalSQLiteStore:
         with self._lock:
             conn = self._connect()
             try:
+                conn.execute("PRAGMA journal_mode=WAL;")
                 with conn:
                     conn.executescript(_SCHEMA_SQL)
             finally:
@@ -397,3 +407,57 @@ class LocalSQLiteStore:
                     extra={"extra_data": {"kind": kind, "error": str(exc)}},
                 )
         return migrated, skipped
+
+    # --- Revoked Session Tokens ---
+
+    def revoke_token(
+        self,
+        token_hash: str,
+        *,
+        role: str,
+        subject: str,
+        expires_at: int,
+        revoked_at: int,
+    ) -> None:
+        sql = """
+        INSERT OR REPLACE INTO revoked_tokens (token_hash, role, subject, expires_at, revoked_at)
+        VALUES (?, ?, ?, ?, ?)
+        """
+        with self._lock:
+            conn = self._connect()
+            try:
+                with conn:
+                    conn.execute(sql, (token_hash, role, subject, int(expires_at), int(revoked_at)))
+            finally:
+                conn.close()
+
+    def is_token_revoked(self, token_hash: str, now_ts: Optional[int] = None) -> bool:
+        with self._lock:
+            conn = self._connect()
+            try:
+                if now_ts is not None:
+                    row = conn.execute(
+                        "SELECT 1 FROM revoked_tokens WHERE token_hash = ? AND expires_at > ?",
+                        (token_hash, int(now_ts)),
+                    ).fetchone()
+                else:
+                    row = conn.execute(
+                        "SELECT 1 FROM revoked_tokens WHERE token_hash = ?",
+                        (token_hash,),
+                    ).fetchone()
+                return row is not None
+            finally:
+                conn.close()
+
+    def purge_expired_revoked_tokens(self, now_ts: int) -> int:
+        with self._lock:
+            conn = self._connect()
+            try:
+                with conn:
+                    cur = conn.execute(
+                        "DELETE FROM revoked_tokens WHERE expires_at <= ?",
+                        (int(now_ts),),
+                    )
+                    return cur.rowcount
+            finally:
+                conn.close()
