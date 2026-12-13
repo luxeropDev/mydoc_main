@@ -2,15 +2,38 @@ import base64
 import hashlib
 import hmac
 import json
+from pathlib import Path
+import secrets
 import time
 from typing import Literal, Optional
 from fastapi import Depends, Header
 from pydantic import BaseModel, Field
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.exceptions import AppError
+from app.core.logging import get_logger
+from app.services.sqlite_store import LocalSQLiteStore
 
-_revoked_tokens: set[str] = set()
+logger = get_logger(__name__)
+
+MIN_PRODUCTION_SECRET_LEN = 32
+_INSECURE_SECRET_VALUES = {
+    "changeme",
+    "secret",
+    "default",
+    "dev-secret",
+    "test-secret",
+    "mydoc-secret",
+    "replace-with-strong-random-session-secret",
+}
+
+# Process-local ephemeral signing key used ONLY in development/demo when SESSION_SECRET is unset.
+# Completely decoupled from demo passwords and never exposed to clients or logs.
+_DEV_EPHEMERAL_SECRET: bytes = secrets.token_bytes(32)
+_dev_secret_warning_logged = False
+
+_revocation_store: Optional[LocalSQLiteStore] = None
+_revocation_store_path: Optional[Path] = None
 
 
 class SessionContext(BaseModel):
@@ -22,15 +45,78 @@ class SessionContext(BaseModel):
     allowed_branch_ids: list[int] = Field(default_factory=list)
     demo_mode: bool = True
     exp: int
+    jti: Optional[str] = None
 
 
-def _signing_key() -> bytes:
-    settings = get_settings()
-    if settings.session_secret.strip():
-        return settings.session_secret.strip().encode("utf-8")
-    # Derive deterministic dev secret from configured server settings (never exposed to clients)
-    seed = f"mydoc-bff-dev:{settings.demo_patient_password}:{settings.demo_doctor_password}"
-    return hashlib.sha256(seed.encode("utf-8")).digest()
+def _is_weak_or_insecure_secret(secret: str, settings: Settings) -> Optional[str]:
+    clean = secret.strip()
+    if not clean:
+        return "SESSION_SECRET is required in production."
+    if len(clean) < MIN_PRODUCTION_SECRET_LEN:
+        return f"SESSION_SECRET must be at least {MIN_PRODUCTION_SECRET_LEN} characters long in production."
+    lowered = clean.lower()
+    if lowered in _INSECURE_SECRET_VALUES or lowered.startswith("replace-with"):
+        return "SESSION_SECRET uses a placeholder or insecure default value."
+    if len(set(clean)) < 8:
+        return "SESSION_SECRET has insufficient entropy."
+    for pwd in (settings.demo_patient_password, settings.demo_doctor_password):
+        pwd_clean = (pwd or "").strip()
+        if pwd_clean and (clean == pwd_clean or pwd_clean in clean):
+            return "SESSION_SECRET must not match or embed demo account passwords."
+    return None
+
+
+def validate_security_config(settings: Optional[Settings] = None) -> None:
+    """Fails fast if production security configuration is missing or unsafe."""
+    cfg = settings or get_settings()
+    if cfg.is_production:
+        err = _is_weak_or_insecure_secret(cfg.session_secret, cfg)
+        if err:
+            raise RuntimeError(f"Unsafe production security configuration: {err}")
+
+
+def _signing_key(settings: Optional[Settings] = None) -> bytes:
+    global _dev_secret_warning_logged
+    cfg = settings or get_settings()
+    secret = cfg.session_secret.strip()
+
+    if cfg.is_production:
+        validate_security_config(cfg)
+        return hashlib.sha256(secret.encode("utf-8")).digest()
+
+    if secret:
+        if len(secret) < MIN_PRODUCTION_SECRET_LEN and not _dev_secret_warning_logged:
+            logger.warning("SESSION_SECRET is shorter than recommended 32 characters (development mode).")
+            _dev_secret_warning_logged = True
+        return hashlib.sha256(secret.encode("utf-8")).digest()
+
+    if not _dev_secret_warning_logged:
+        logger.warning(
+            "SESSION_SECRET is not set; using ephemeral development signing key (sessions reset on restart)."
+        )
+        _dev_secret_warning_logged = True
+    return _DEV_EPHEMERAL_SECRET
+
+
+def get_revocation_store(db_path: Optional[Path] = None) -> LocalSQLiteStore:
+    global _revocation_store, _revocation_store_path
+    target = db_path or (Path(get_settings().local_storage_dir) / "mydoc_local.db")
+    if _revocation_store is None or _revocation_store_path != target:
+        _revocation_store = LocalSQLiteStore(target)
+        _revocation_store_path = target
+    return _revocation_store
+
+
+def reset_revocation_store(db_path: Optional[Path] = None) -> None:
+    global _revocation_store, _revocation_store_path
+    _revocation_store = None
+    _revocation_store_path = None
+    if db_path is not None:
+        get_revocation_store(db_path)
+
+
+def _hash_token(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
 
 
 def _b64url_encode(raw: bytes) -> str:
@@ -42,18 +128,48 @@ def _b64url_decode(encoded: str) -> bytes:
     return base64.urlsafe_b64decode(encoded + padding)
 
 
-def issue_session_token(ctx: SessionContext) -> str:
+def issue_session_token(ctx: SessionContext, *, settings: Optional[Settings] = None) -> str:
     payload_bytes = json.dumps(ctx.model_dump(), separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     payload_b64 = _b64url_encode(payload_bytes)
-    sig = hmac.new(_signing_key(), payload_b64.encode("ascii"), hashlib.sha256).digest()
+    sig = hmac.new(_signing_key(settings), payload_b64.encode("ascii"), hashlib.sha256).digest()
     sig_b64 = _b64url_encode(sig)
     return f"mdc1.{payload_b64}.{sig_b64}"
 
 
-def revoke_session_token(token: str) -> None:
+def revoke_session_token(token: str, *, db_path: Optional[Path] = None) -> None:
     clean = _extract_raw_token(token)
-    if clean:
-        _revoked_tokens.add(clean)
+    if not clean:
+        return
+    now_ts = int(time.time())
+    role = "unknown"
+    subject = ""
+    expires_at = now_ts + get_settings().session_ttl_sec
+
+    parts = clean.split(".")
+    if len(parts) == 3 and parts[0] == "mdc1":
+        try:
+            payload = json.loads(_b64url_decode(parts[1]).decode("utf-8"))
+            ctx = SessionContext.model_validate(payload)
+            role = ctx.role
+            if ctx.patient_id is not None:
+                subject = f"patient:{ctx.patient_id}"
+            elif ctx.doctor_id is not None:
+                subject = f"doctor:{ctx.doctor_id}"
+            else:
+                subject = ctx.phone_masked
+            expires_at = max(ctx.exp, now_ts + 1)
+        except Exception:
+            pass
+
+    store = get_revocation_store(db_path)
+    store.revoke_token(
+        _hash_token(clean),
+        role=role,
+        subject=subject,
+        expires_at=expires_at,
+        revoked_at=now_ts,
+    )
+    store.purge_expired_revoked_tokens(now_ts)
 
 
 def _extract_raw_token(header_value: Optional[str]) -> Optional[str]:
@@ -65,7 +181,12 @@ def _extract_raw_token(header_value: Optional[str]) -> Optional[str]:
     return val or None
 
 
-def verify_session_token(token: Optional[str]) -> SessionContext:
+def verify_session_token(
+    token: Optional[str],
+    *,
+    settings: Optional[Settings] = None,
+    db_path: Optional[Path] = None,
+) -> SessionContext:
     raw = _extract_raw_token(token)
     if not raw:
         raise AppError(
@@ -73,19 +194,13 @@ def verify_session_token(token: Optional[str]) -> SessionContext:
             status_code=401,
             code="UNAUTHORIZED",
         )
-    if raw in _revoked_tokens:
-        raise AppError(
-            "Сессия завершена. Выполните вход повторно.",
-            status_code=401,
-            code="SESSION_REVOKED",
-        )
     parts = raw.split(".")
     if len(parts) != 3 or parts[0] != "mdc1":
         raise AppError("Недействительный токен сессии.", status_code=401, code="INVALID_SESSION_TOKEN")
 
     _, payload_b64, sig_b64 = parts
     expected_sig = _b64url_encode(
-        hmac.new(_signing_key(), payload_b64.encode("ascii"), hashlib.sha256).digest()
+        hmac.new(_signing_key(settings), payload_b64.encode("ascii"), hashlib.sha256).digest()
     )
     if not hmac.compare_digest(sig_b64, expected_sig):
         raise AppError("Подпись токена сессии недействительна.", status_code=401, code="INVALID_SESSION_TOKEN")
@@ -96,8 +211,17 @@ def verify_session_token(token: Optional[str]) -> SessionContext:
     except Exception as exc:
         raise AppError("Повреждённый токен сессии.", status_code=401, code="INVALID_SESSION_TOKEN") from exc
 
-    if ctx.exp <= int(time.time()):
+    now_ts = int(time.time())
+    if ctx.exp <= now_ts:
         raise AppError("Срок действия сессии истёк. Войдите снова.", status_code=401, code="SESSION_EXPIRED")
+
+    store = get_revocation_store(db_path)
+    if store.is_token_revoked(_hash_token(raw), now_ts=now_ts):
+        raise AppError(
+            "Сессия завершена. Выполните вход повторно.",
+            status_code=401,
+            code="SESSION_REVOKED",
+        )
 
     return ctx
 
@@ -121,10 +245,40 @@ def require_role(*roles: Literal["patient", "doctor"]):
     return _dependency
 
 
-def assert_branch_access(session: SessionContext, branch_id: Optional[int]) -> None:
+def assert_branch_access(
+    session: Optional[SessionContext],
+    branch_id: Optional[int],
+    *,
+    require_branch: bool = False,
+) -> None:
+    """Fail-closed branch authorization check.
+
+    - Missing session context -> 401 UNAUTHORIZED.
+    - Empty allowed_branch_ids -> 403 FORBIDDEN_BRANCH (never fail-open).
+    - Missing branch_id when require_branch=True -> 403 FORBIDDEN_BRANCH.
+    - Non-positive or unlisted branch_id -> 403 FORBIDDEN_BRANCH.
+    """
+    if session is None:
+        raise AppError(
+            "Требуется авторизация. Контекст сессии отсутствует.",
+            status_code=401,
+            code="UNAUTHORIZED",
+        )
+    if not session.allowed_branch_ids:
+        raise AppError(
+            "У текущей сессии нет разрешённых филиалов. Доступ запрещён.",
+            status_code=403,
+            code="FORBIDDEN_BRANCH",
+        )
     if branch_id is None:
+        if require_branch:
+            raise AppError(
+                "Не указан разрешённый филиал.",
+                status_code=403,
+                code="FORBIDDEN_BRANCH",
+            )
         return
-    if session.allowed_branch_ids and branch_id not in session.allowed_branch_ids:
+    if branch_id <= 0 or branch_id not in session.allowed_branch_ids:
         raise AppError(
             "Нет доступа к выбранному филиалу.",
             status_code=403,
