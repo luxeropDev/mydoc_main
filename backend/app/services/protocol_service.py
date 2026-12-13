@@ -6,9 +6,11 @@ from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.schemas.protocol import (
     LOCAL_PROTOCOL_DISCLAIMER,
+    TEMPLATE_LABELS,
     ProtocolCreateRequest,
     ProtocolRecord,
     ProtocolUpdateRequest,
+    template_code_for,
 )
 from app.services.sqlite_store import LocalSQLiteStore
 from app.utils.time_utils import format_almaty_datetime, now_almaty
@@ -38,11 +40,15 @@ class ProtocolService:
         branch_id: Optional[int] = None,
         patient_id: Optional[int] = None,
         doctor_id: Optional[int] = None,
+        status: Optional[str] = None,
+        template_code: Optional[str] = None,
     ) -> list[ProtocolRecord]:
         rows = self._store.list_protocols(
             branch_id=branch_id,
             patient_id=patient_id,
             doctor_id=doctor_id,
+            status=status,
+            template_code=template_code,
         )
         return [ProtocolRecord.model_validate(r) for r in rows]
 
@@ -54,6 +60,8 @@ class ProtocolService:
 
     def create_protocol(self, req: ProtocolCreateRequest) -> ProtocolRecord:
         now_str = format_almaty_datetime(now_almaty())
+        code = req.template_code or template_code_for(req.template_type)
+        label = TEMPLATE_LABELS[code] if req.template_code else ((req.template_type or "").strip() or TEMPLATE_LABELS[code])
         record = ProtocolRecord(
             id=f"proto-{uuid.uuid4().hex[:10]}",
             branch_id=req.branch_id,
@@ -64,8 +72,11 @@ class ProtocolService:
             doctor_id=req.doctor_id,
             doctor_name=req.doctor_name.strip(),
             visit_date=req.visit_date.strip(),
-            template_type=req.template_type.strip() or "Консультативный приём",
+            template_type=label,
+            template_code=code,
             status=req.status,
+            sync_status="not_synced",
+            ai_assisted=req.ai_assisted,
             fields=req.fields,
             synced_to_mydoc=False,
             disclaimer=LOCAL_PROTOCOL_DISCLAIMER,
@@ -77,18 +88,27 @@ class ProtocolService:
 
     def update_protocol(self, protocol_id: str, req: ProtocolUpdateRequest) -> ProtocolRecord:
         record = self.get_protocol(protocol_id)
-        if req.template_type is not None:
+        if req.template_code is not None:
+            record.template_code = req.template_code
+            record.template_type = TEMPLATE_LABELS[req.template_code]
+        elif req.template_type is not None:
             record.template_type = req.template_type.strip()
+            record.template_code = template_code_for(record.template_type)
+        if req.ai_assisted is not None:
+            record.ai_assisted = record.ai_assisted or req.ai_assisted
         if req.status is not None:
             record.status = req.status
         if req.fields is not None:
             record.fields = req.fields
         record.synced_to_mydoc = False
+        record.sync_status = "not_synced"
         record.disclaimer = LOCAL_PROTOCOL_DISCLAIMER
         record.updated_at = format_almaty_datetime(now_almaty())
         updated = self._store.update_protocol(
             protocol_id=protocol_id,
             template_type=record.template_type,
+            template_code=record.template_code,
+            ai_assisted=record.ai_assisted,
             status=record.status,
             fields=record.fields.model_dump(),
             disclaimer=record.disclaimer,
