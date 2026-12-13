@@ -156,6 +156,18 @@ export default function PatientProfileScreen() {
             <Text style={styles.checkAmount}>{formatKzt(chk.money)}</Text>
           </View>
         ))}
+        <Button
+          title="Платежи и бонусы"
+          variant="outline"
+          onPress={() => router.push('/(patient)/wallet')}
+          leftIcon={<CreditCard size={16} color={colors.textPrimary} />}
+        />
+        <Button
+          title="Уведомления"
+          variant="ghost"
+          onPress={() => router.push('/(patient)/notifications')}
+          leftIcon={<Bell size={16} color={colors.textPrimary} />}
+        />
       </Card>
 
       <View style={styles.actions}>
