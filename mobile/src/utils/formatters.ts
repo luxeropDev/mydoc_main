@@ -58,9 +58,27 @@ export function getTodayAlmatyIso(): string {
   return `${y}-${m}-${day}`;
 }
 
+/** Current Asia/Almaty wall-clock time as 'YYYY-MM-DD HH:MM' (for comparing with MyDoc day + time). */
+export function getNowAlmatyMinute(): string {
+  return new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString().slice(0, 16).replace('T', ' ');
+}
+
+/** Next `count` calendar days in Asia/Almaty starting today, as YYYY-MM-DD. */
+export function getNextAlmatyDays(count: number): string[] {
+  const start = getTodayAlmatyIso();
+  const base = Date.UTC(Number(start.slice(0, 4)), Number(start.slice(5, 7)) - 1, Number(start.slice(8, 10)));
+  return Array.from({ length: count }, (_, i) => new Date(base + i * 86_400_000).toISOString().slice(0, 10));
+}
+
 export function getInitials(name: string | null | undefined): string {
   if (!name) return 'MD';
-  const parts = name.trim().split(/\s+/).filter(Boolean);
+  // Only words that start with a letter: "Врач-терапевт (Demo)" -> "ВТ"-like initials, never "В(".
+  const parts = name
+    .trim()
+    .split(/[\s\-]+/)
+    .map((w) => w.replace(/^[^\p{L}]+/u, ''))
+    .filter((w) => /^\p{L}/u.test(w));
+  if (parts.length === 0) return 'MD';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
 }
