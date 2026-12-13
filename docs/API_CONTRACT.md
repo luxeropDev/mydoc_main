@@ -41,7 +41,7 @@
 | 15 | `GET /journal` | — | `id`, `patient_id`, `branch_id`, `master_id`, `status`, `rec_status`, `day`, `reg_from`, `dateadd`, `last_update_time`, `cursor` | Журнал записей (`day`, `timefrom`, `timeto` — Unix ts; `status`: 1-ожидание, 2-пришёл, 3-не пришёл, 4-подтвердил, 5-предоплата; `details[]`) | В примере документации ключ `reg_from ` может иметь пробел — парсить оба варианта. |
 | 16 | `GET /patient-seeing` | — | `id`, `patient_id`, `user_id`, `branch_id`, `status`, `create_date`, `last_update_time`, `cursor`, `limit` | Осмотры (`id`, `patient_id`, `user_id`, `create_date`, `status`, `details[{detail_id, group_num, group_name, data}]`) | **Строго передавать `status=1`** по указанию организатора. Обрабатывать 404/пустой ответ мягко. |
 | 17 | `GET /worktime` | — | `id`, `branch_id`, `user_id`, `doc_id`, `is_staff`, `day`, `page`, `limit` | Рабочий график врачей (`day`, `time_from`, `time_to`, `doc_id`, `user_id`, `is_staff`) | Unix timestamps. |
-| 18 | `GET /users` | — | `id`, `branch_id`, `username`, `fullname`, `page`, `limit` | Сотрудники (`id`, `fullname`, `username`) | Используется для отображения ФИО врачей. |
+| 18 | `GET /users` | — | `id`, `branche_id` (с буквой `e` в API MyDoc v1.1!), `username`, `fullname`, `page`, `limit` | Сотрудники (`id`, `fullname`, `username`) | Используется для отображения ФИО врачей. |
 | 19 | `GET /positions` | — | `id`, `branch_id`, `name`, `page`, `limit` | Должности (`id`, `name`, `description`, `branch_id`) | Офсетная пагинация. |
 | 20 | `GET /userpositions` | — | `id`, `user_id`, `pos_id`, `branch_id`, `page`, `limit` | Связь сотрудник ↔ должность (`user_id`, `pos_id`, `branch_id`) | `pos_id` может приходить строкой. |
 | 21 | `GET /paymentchecks` | — | `id`, `branch_id`, `patient_id`, `status`, `page`, `limit` | Фискальные чеки (`id`, `number`, `money`, `type`, `time`, `url`, `status`) | Только чтение (информационно). |
@@ -64,9 +64,9 @@
 - `GET /api/v1/booking/availability` — прокси `GET /bookingavailability`.
 - `POST /api/v1/appointments` — валидация и прокси `POST /appointments`.
 - `DELETE /api/v1/appointments/{id}` — прокси `DELETE /appointments/{id}`.
-- `PATCH /api/v1/appointments/{id}` — прокси `PATCH /appointments/{id}`.
-- `GET /api/v1/journal` — прокси `GET /journal` + обогащение названиями услуг/врачей (с изоляцией данных пациента).
-- `GET /api/v1/patients`, `POST /api/v1/patients` — прокси `/patients` (**только для роли `doctor`**, телефоны и ИИН маскируются).
+- `PATCH /api/v1/appointments/{id}` — проверка принадлежности записи пациенту, проверка актуальности слота и прокси `PATCH /appointments/{id}`.
+- `GET /api/v1/journal` — прокси `GET /journal` + обогащение названиями услуг/врачей (строгая изоляция по `session.patient_id`, 403 при отсутствии `patient_id` у пациента).
+- `GET /api/v1/patients`, `POST /api/v1/patients` — прокси `/patients` (**только для роли `doctor`**, поиск по `fio`, `iin`, `phone`; телефоны и ИИН маскируются).
 - `GET /api/v1/patient-seeing` — прокси `GET /patient-seeing` с принудительным `status=1` и мягкой обработкой 404.
 - `GET /api/v1/doctor/schedule` — агрегация `GET /journal` + `GET /worktime` (**только для роли `doctor`**).
 - `GET /api/v1/doctor/staff` — список врачей филиала (**только для роли `doctor`**).
