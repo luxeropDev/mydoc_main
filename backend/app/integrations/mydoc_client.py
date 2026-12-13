@@ -38,6 +38,7 @@ class MyDocClient:
         self._settings = settings or get_settings()
         self._rate_limiter = SerializedRateLimiter(self._settings.mydoc_rate_limit_interval_sec)
         self._cache = TTLCache(default_ttl_sec=self._settings.mydoc_cache_ttl_sec)
+        self._inflight_gets: dict[str, asyncio.Future[MyDocEnvelope]] = {}
         self._transport = transport
         self._client: Optional[httpx.AsyncClient] = None
 
@@ -89,6 +90,10 @@ class MyDocClient:
             cached = self._cache.get(cache_key)
             if cached is not None:
                 return cached
+            # Deduplicate identical concurrent cacheable GET requests (single-flight)
+            inflight = self._inflight_gets.get(cache_key)
+            if inflight is not None:
+                return await asyncio.shield(inflight)
 
         # IMPORTANT: MyDoc docs require Authorization: <TOKEN> WITHOUT "Bearer" prefix.
         headers = {"Authorization": self._settings.mydoc_api_token.strip()}
@@ -98,53 +103,79 @@ class MyDocClient:
         attempts = (max_get_retries + 1) if method_upper == "GET" else 1
         last_exc: Optional[Exception] = None
 
-        for attempt in range(attempts):
-            await self._rate_limiter.acquire()
-            try:
-                logger.info(
-                    "MyDoc API request",
-                    extra={
-                        "extra_data": {
-                            "method": method_upper,
-                            "path": clean_path,
-                            "params": _sanitize_log_params(clean_params),
-                        }
-                    },
-                )
-                resp = await self._get_client().request(
-                    method=method_upper,
-                    url=clean_path,
-                    params=clean_params or None,
-                    json=json_body,
-                    headers=headers,
-                )
+        future: Optional[asyncio.Future[MyDocEnvelope]] = None
+        if method_upper == "GET" and use_cache and cache_key:
+            future = asyncio.get_running_loop().create_future()
+            self._inflight_gets[cache_key] = future
+
+        try:
+            for attempt in range(attempts):
+                await self._rate_limiter.acquire()
                 try:
-                    payload = resp.json()
-                except ValueError:
-                    payload = None
-
-                envelope = parse_mydoc_response(resp.status_code, payload)
-                if method_upper == "GET" and use_cache and cache_key:
-                    self._cache.set(cache_key, envelope, ttl_sec=cache_ttl_sec)
-                return envelope
-
-            except (MyDocRateLimitError, MyDocUpstreamError, httpx.TimeoutException, httpx.TransportError) as exc:
-                last_exc = exc
-                if attempt + 1 < attempts:
-                    backoff = 0.6 * (2 ** attempt)
-                    logger.warning(
-                        "Retrying safe MyDoc GET request",
-                        extra={"extra_data": {"path": clean_path, "attempt": attempt + 1, "backoff_sec": backoff}},
+                    logger.info(
+                        "MyDoc API request",
+                        extra={
+                            "extra_data": {
+                                "method": method_upper,
+                                "path": clean_path,
+                                "params": _sanitize_log_params(clean_params),
+                            }
+                        },
                     )
-                    await asyncio.sleep(backoff)
-                    continue
-                if isinstance(exc, (httpx.TimeoutException, httpx.TransportError)):
-                    raise MyDocUpstreamError("Не удалось подключиться к серверу MyDoc. Проверьте сеть и попробуйте снова.") from exc
-                raise
+                    resp = await self._get_client().request(
+                        method=method_upper,
+                        url=clean_path,
+                        params=clean_params or None,
+                        json=json_body,
+                        headers=headers,
+                    )
+                    try:
+                        payload = resp.json()
+                    except ValueError:
+                        payload = None
 
-        if last_exc:
-            raise last_exc
-        raise MyDocUpstreamError()
+                    envelope = parse_mydoc_response(resp.status_code, payload)
+                    if method_upper == "GET" and use_cache and cache_key:
+                        self._cache.set(cache_key, envelope, ttl_sec=cache_ttl_sec)
+                    if future is not None and not future.done():
+                        future.set_result(envelope)
+                    return envelope
+
+                except (MyDocRateLimitError, MyDocUpstreamError, httpx.TimeoutException, httpx.TransportError) as exc:
+                    last_exc = exc
+                    if attempt + 1 < attempts:
+                        backoff = 0.6 * (2 ** attempt)
+                        logger.warning(
+                            "Retrying safe MyDoc GET request",
+                            extra={"extra_data": {"path": clean_path, "attempt": attempt + 1, "backoff_sec": backoff}},
+                        )
+                        await asyncio.sleep(backoff)
+                        continue
+                    if isinstance(exc, (httpx.TimeoutException, httpx.TransportError)):
+                        final_exc = MyDocUpstreamError(
+                            "Не удалось подключиться к серверу MyDoc. Проверьте сеть и попробуйте снова."
+                        )
+                        if future is not None and not future.done():
+                            future.set_exception(final_exc)
+                        raise final_exc from exc
+                    if future is not None and not future.done():
+                        future.set_exception(exc)
+                    raise
+                except Exception as exc:
+                    if future is not None and not future.done():
+                        future.set_exception(exc)
+                    raise
+
+            final_err = last_exc or MyDocUpstreamError()
+            if future is not None and not future.done():
+                future.set_exception(final_err)
+            raise final_err
+        finally:
+            if future is not None and cache_key:
+                self._inflight_gets.pop(cache_key, None)
+                if future.done() and not future.cancelled():
+                    # Retrieve exception so asyncio does not log "Future exception was never retrieved"
+                    future.exception()
 
     async def get(
         self,
