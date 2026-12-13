@@ -10,15 +10,27 @@ from app.schemas.protocol import (
     ProtocolRecord,
     ProtocolUpdateRequest,
 )
-from app.services.local_store import JsonFileStore
+from app.services.sqlite_store import LocalSQLiteStore
 from app.utils.time_utils import format_almaty_datetime, now_almaty
 
 
 class ProtocolService:
     def __init__(self, storage_path: Optional[Path] = None) -> None:
         settings = get_settings()
-        path = storage_path or (Path(settings.local_storage_dir) / "local_protocols.json")
-        self._store = JsonFileStore(path)
+        if storage_path is None:
+            base_dir = Path(settings.local_storage_dir)
+            db_path = base_dir / "mydoc_local.db"
+            legacy_json = base_dir / "local_protocols.json"
+        elif storage_path.suffix == ".db":
+            db_path = storage_path
+            legacy_json = storage_path.parent / "local_protocols.json"
+        else:
+            # Backward-compatible path handling when tests pass *.json
+            legacy_json = storage_path
+            db_path = storage_path.with_suffix(".db")
+
+        self._store = LocalSQLiteStore(db_path)
+        self._store.migrate_json_records(legacy_json, "protocol", ProtocolRecord.model_validate)
 
     def list_protocols(
         self,
@@ -27,21 +39,18 @@ class ProtocolService:
         patient_id: Optional[int] = None,
         doctor_id: Optional[int] = None,
     ) -> list[ProtocolRecord]:
-        items = [ProtocolRecord.model_validate(raw) for raw in self._store.read_all()]
-        if branch_id is not None:
-            items = [p for p in items if p.branch_id == branch_id]
-        if patient_id is not None:
-            items = [p for p in items if p.patient_id == patient_id]
-        if doctor_id is not None:
-            items = [p for p in items if p.doctor_id == doctor_id]
-        items.sort(key=lambda x: x.updated_at, reverse=True)
-        return items
+        rows = self._store.list_protocols(
+            branch_id=branch_id,
+            patient_id=patient_id,
+            doctor_id=doctor_id,
+        )
+        return [ProtocolRecord.model_validate(r) for r in rows]
 
     def get_protocol(self, protocol_id: str) -> ProtocolRecord:
-        for raw in self._store.read_all():
-            if raw.get("id") == protocol_id:
-                return ProtocolRecord.model_validate(raw)
-        raise AppError("Локальный протокол не найден.", status_code=404, code="PROTOCOL_NOT_FOUND")
+        raw = self._store.get_protocol(protocol_id)
+        if raw is None:
+            raise AppError("Локальный протокол не найден.", status_code=404, code="PROTOCOL_NOT_FOUND")
+        return ProtocolRecord.model_validate(raw)
 
     def create_protocol(self, req: ProtocolCreateRequest) -> ProtocolRecord:
         now_str = format_almaty_datetime(now_almaty())
@@ -63,29 +72,35 @@ class ProtocolService:
             created_at=now_str,
             updated_at=now_str,
         )
-        items = self._store.read_all()
-        items.append(record.model_dump())
-        self._store.write_all(items)
+        self._store.insert_protocol(record.model_dump())
         return record
 
     def update_protocol(self, protocol_id: str, req: ProtocolUpdateRequest) -> ProtocolRecord:
-        items = self._store.read_all()
-        for idx, raw in enumerate(items):
-            if raw.get("id") == protocol_id:
-                record = ProtocolRecord.model_validate(raw)
-                if req.template_type is not None:
-                    record.template_type = req.template_type.strip()
-                if req.status is not None:
-                    record.status = req.status
-                if req.fields is not None:
-                    record.fields = req.fields
-                record.synced_to_mydoc = False
-                record.disclaimer = LOCAL_PROTOCOL_DISCLAIMER
-                record.updated_at = format_almaty_datetime(now_almaty())
-                items[idx] = record.model_dump()
-                self._store.write_all(items)
-                return record
-        raise AppError("Локальный протокол не найден.", status_code=404, code="PROTOCOL_NOT_FOUND")
+        record = self.get_protocol(protocol_id)
+        if req.template_type is not None:
+            record.template_type = req.template_type.strip()
+        if req.status is not None:
+            record.status = req.status
+        if req.fields is not None:
+            record.fields = req.fields
+        record.synced_to_mydoc = False
+        record.disclaimer = LOCAL_PROTOCOL_DISCLAIMER
+        record.updated_at = format_almaty_datetime(now_almaty())
+        updated = self._store.update_protocol(
+            protocol_id=protocol_id,
+            template_type=record.template_type,
+            status=record.status,
+            fields=record.fields.model_dump(),
+            disclaimer=record.disclaimer,
+            updated_at=record.updated_at,
+        )
+        if not updated:
+            raise AppError("Локальный протокол не найден.", status_code=404, code="PROTOCOL_NOT_FOUND")
+        return record
+
+    def delete_protocol(self, protocol_id: str) -> None:
+        if not self._store.delete_protocol(protocol_id):
+            raise AppError("Локальный протокол не найден.", status_code=404, code="PROTOCOL_NOT_FOUND")
 
 
 _protocol_service: Optional[ProtocolService] = None
