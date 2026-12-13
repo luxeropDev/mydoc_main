@@ -46,7 +46,7 @@ export default function SmartVisitResultScreen() {
           <Card muted style={styles.readyBanner}>
             <CheckCircle2 size={20} color={colors.success} />
             <Text style={styles.readyText}>
-              Информация структурирована и доступна врачу в разделе Smart Visit перед началом приёма.
+              Детерминированный клинический структуризатор жалоб (Privacy-by-Design) подготовил черновик резюме без передачи данных во внешние LLM. Врач проверит и уточнит его на приёме.
             </Text>
           </Card>
 
@@ -57,6 +57,13 @@ export default function SmartVisitResultScreen() {
             <BriefBlock title="4. Дополнительные обстоятельства" body={sv.brief.additional_context} />
             <BriefBlock title="5. Указанные препараты" body={sv.brief.reported_medications} />
             <BriefBlock title="6. Вопросы к врачу" body={sv.brief.questions_to_discuss} />
+          </Card>
+
+          <Card muted style={{ gap: spacing.sm }}>
+            <Text style={styles.blockTitle}>Ваши исходные формулировки (сохранены без изменений)</Text>
+            <Text style={styles.blockBody}>
+              {sv.raw_answers.symptoms_own_words?.trim() || sv.raw_answers.visit_reason?.trim() || 'Не указаны'}
+            </Text>
           </Card>
 
           <LocalDisclaimerBanner text={sv.auto_generated_notice} />
