@@ -1,414 +1,352 @@
 <div align="center">
 
-# MyDoc — Connected Care
+# MyDoc - Connected Care
 
-**One connected healthcare experience for patients and doctors.**
+**Единое мобильное приложение для пациентов и врачей медицинских организаций, подключённых к МИС MyDoc**
 
-MyDoc — Connected Care is a cross-platform mobile application that connects patients, doctors and medical organizations through the existing MyDoc healthcare information system.
+MedTech Hackathon 2026 | Команда **Without Testing Function**
 
-<p>
-  <img src="https://img.shields.io/badge/Platform-Android%20%7C%20iOS-176B55?style=flat-square" alt="Android and iOS" />
-  <img src="https://img.shields.io/badge/Expo-React%20Native-104C3E?style=flat-square&logo=expo&logoColor=white" alt="Expo React Native" />
-  <img src="https://img.shields.io/badge/TypeScript-Strict-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
-  <img src="https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python" />
-  <img src="https://img.shields.io/badge/FastAPI-BFF%20Gateway-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI" />
-  <img src="https://img.shields.io/badge/API-MyDoc%20REST%20v1.1-176B55?style=flat-square" alt="MyDoc REST API v1.1" />
-</p>
-
-<p>
-  <a href="#app-preview">App Preview</a> ·
-  <a href="#key-features">Key Features</a> ·
-  <a href="#killer-feature--smart-visit">Smart Visit</a> ·
-  <a href="#architecture">Architecture</a> ·
-  <a href="#getting-started">Getting Started</a> ·
-  <a href="docs/API_CONTRACT.md">API Contract</a> ·
-  <a href="docs/KNOWN_LIMITATIONS.md">Limitations</a>
-</p>
+![Android](https://img.shields.io/badge/Android-Expo_Go-3DDC84?style=flat-square&logo=android&logoColor=white)
+![iOS](https://img.shields.io/badge/iOS-Expo_Go-000000?style=flat-square&logo=apple&logoColor=white)
+![Expo](https://img.shields.io/badge/Expo-SDK_58-4630EB?style=flat-square&logo=expo&logoColor=white)
+![React Native](https://img.shields.io/badge/React_Native-0.88-61DAFB?style=flat-square&logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.14-3776AB?style=flat-square&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-BFF_Gateway-009688?style=flat-square&logo=fastapi&logoColor=white)
+![MyDoc API](https://img.shields.io/badge/MyDoc_REST_API-v1.1-B0174F?style=flat-square)
 
 </div>
 
 ---
 
-## App Preview
+## Галерея приложения
 
-MyDoc — Connected Care runs from a single React Native / Expo codebase on both **Android** and **iOS** (via Expo Go).  
-All screenshots below are **genuine Android captures** from the live React Native app connected to the FastAPI BFF and MyDoc REST API v1.1 (`540×1170` portrait). iOS screenshots will be added separately once captured on a physical iPhone via Expo Go (see [docs/README_SCREENSHOTS.md](docs/README_SCREENSHOTS.md)).
+Ниже представлены реальные скриншоты мобильного приложения Android (снятые через ADB). Инструкция для снятия скриншотов на физическом iPhone находится в [docs/IOS_TESTING_GUIDE.md](docs/IOS_TESTING_GUIDE.md).
 
-<div align="center">
-  <img src="assets/screenshots/android/patient-home.png" width="175" alt="MyDoc Android Patient Home" />
-  <img src="assets/screenshots/android/booking-flow.png" width="175" alt="MyDoc Android Booking Slots" />
-  <img src="assets/screenshots/android/doctor-schedule.png" width="175" alt="MyDoc Android Doctor Schedule" />
-  <img src="assets/screenshots/android/smart-visit.png" width="175" alt="MyDoc Android Smart Visit" />
-  <img src="assets/screenshots/android/protocol-editor.png" width="175" alt="MyDoc Android Protocol Editor" />
-</div>
+### Основные сценарии (Android)
 
-### Patient Experience (Android)
+| Главная пациента | Выбор врача и слотов | Подтверждение записи |
+| :---: | :---: | :---: |
+| ![Главная пациента](assets/screenshots/android/patient-home.png) | ![Выбор врача и слотов](assets/screenshots/android/booking-flow.png) | ![Подтверждение записи](assets/screenshots/android/booking-confirmation.png) |
 
-<div align="center">
-  <img src="assets/screenshots/android/patient-home.png" width="205" alt="Patient Home" />
-  <img src="assets/screenshots/android/branch-selection.png" width="205" alt="Branch Selection" />
-  <img src="assets/screenshots/android/service-selection.png" width="205" alt="Service Selection" />
-  <img src="assets/screenshots/android/doctor-selection.png" width="205" alt="Doctor Selection" />
-</div>
-
-<br />
-
-<div align="center">
-  <img src="assets/screenshots/android/booking-flow.png" width="205" alt="Available Time Slots" />
-  <img src="assets/screenshots/android/booking-confirmation.png" width="205" alt="Booking Confirmation" />
-  <img src="assets/screenshots/android/patient-history.png" width="205" alt="Patient Medical History" />
-  <img src="assets/screenshots/android/smart-visit-summary.png" width="205" alt="Smart Visit Summary" />
-</div>
-
-### Doctor Experience (Android)
-
-<div align="center">
-  <img src="assets/screenshots/android/doctor-schedule.png" width="205" alt="Doctor Schedule" />
-  <img src="assets/screenshots/android/smart-visit-brief.png" width="205" alt="Doctor Smart Visit Brief" />
-  <img src="assets/screenshots/android/protocol-editor.png" width="205" alt="Local Protocol Editor" />
-  <img src="assets/screenshots/android/protocol-preview.png" width="205" alt="Local Protocol Preview" />
-</div>
-
-### Android & iOS
-
-- **Android**: **13 real screenshots** captured via Expo Go (SDK 58) on Android (Waydroid `Pixel_7_Pro` profile, `540×1170`). Capture helper: [`scripts/capture-android-screenshots.sh`](scripts/capture-android-screenshots.sh).
-- **iOS**: Pending manual capture on a physical iPhone via **Expo Go** (`npx expo start --tunnel`). Android screenshots are never mislabeled as iOS; full registry is tracked in [docs/README_SCREENSHOTS.md](docs/README_SCREENSHOTS.md).
+| Расписание врача | Smart Visit (подготовка) | Редактор протокола (Demo) |
+| :---: | :---: | :---: |
+| ![Расписание врача](assets/screenshots/android/doctor-schedule.png) | ![Smart Visit](assets/screenshots/android/smart-visit.png) | ![Редактор протокола](assets/screenshots/android/protocol-editor.png) |
 
 ---
 
-## About the Project
+## О проекте
 
-Built for **MedTech Hackathon 2026** (MyDoc Case, Astana Hub / SKO Hub), **MyDoc — Connected Care** extends the existing MyDoc medical information system (MIS) to mobile without duplicating the clinic's core EHR database. Instead of shipping a separate app for every clinic or branch, organizations onboard dynamically through MyDoc branch data (`GET /branches`).
+**MyDoc - Connected Care** является единым кроссплатформенным мобильным клиентом и тонким серверным BFF-шлюзом для действующей медицинской информационной системы **MyDoc** (`https://api.my-doc.kz/api/`).
 
----
+Проект не заменяет МИС и не создаёт дублирующую медицинскую базу данных. Одно приложение обслуживает сразу несколько медицинских центров и филиалов (`MD`, `MD - 2` и последующие подключённые клиники) без выпуска отдельных сборок.
 
-## The Problem
-
-- Clinics using MyDoc operate primarily on desktop workstations; patients and doctors lack a unified mobile interface.
-- Multi-branch clinics have distinct services, doctors, schedules, and prices — building separate mobile apps per clinic does not scale.
-- Patients often forget key symptoms, medications, or questions until after the consultation, while doctors spend valuable appointment minutes gathering basic intake context.
-
----
-
-## Our Solution
-
-**MyDoc — Connected Care** unifies clinic preparation, live booking, and consultation workflow in one calm, clinical-grade mobile app:
-
-1. **Multi-branch by design** — Switching between branches (e.g., `MD` and `MD-2`) resets incompatible selections and isolates every API query by `branch_id`.
-2. **Real MyDoc REST API v1.1 integration** — Live services, doctors, free slots, appointment creation/cancellation, visit journal, patients, and `status=1` exams come directly from MyDoc via a secure FastAPI BFF gateway.
-3. **Smart Visit pre-consultation flow** — Connects patient preparation directly to the doctor's review screen and local protocol editor.
+Визуальная система выполнена в стиле **«Тёплая премиальная клиника»**:
+- Малиновый (`#B0174F`) для ключевых действий пациента.
+- Глубокая мята (`#2F5D57`) для профессионального режима врача и статусов подтверждения.
+- Лаванда (`#5B3E96`) для модуля подготовки к приёму Smart Visit.
+- Тёплый фон (`#FFF7F9`) и типографика Playfair Display + Manrope.
 
 ---
 
-## Key Features
+## Проблема
 
-### Patient Experience
-- **Multi-branch selection** — Switch between real MyDoc branches without cross-branch data contamination.
-- **Doctor and service discovery** — Browse real online-bookable categories, services, price ranges, durations, and available specialists.
-- **Real-time available slots from MyDoc** — Pick only genuine free dates (`available_dates`) and slots returned by `/bookingavailability`.
-- **Appointment creation & cancellation** — Book for an existing patient (`cl_id`) or new patient with strict validation (`dd.mm.YYYY`, phone digits, 12-digit IIN/passport), and cancel visits via `DELETE /appointments/{id}`.
-- **Appointment & medical visit history** — View upcoming/past appointments from `/journal` (with statuses 1–5) and completed exams from `/patient-seeing?status=1`.
-- **Smart Visit preparation** — Capture complaints, medications, and questions calmly before the appointment.
-
-### Doctor Experience
-- **Doctor schedule** — Inspect real clinic appointments from `/journal` alongside shift schedules from `/worktime`, filtered by branch, date, and doctor.
-- **Patient information & history** — Search branch patients (`/patients`), view masked IINs, visit history, and available `status=1` exams.
-- **Smart Visit Brief** — Review both the patient's verbatim original answers and a structured brief, edit entries, and confirm before consultation.
-- **Local protocol editor & preview** — Draft, edit, and preview structured clinical protocols with explicit non-synced demo labeling.
-
-### Platform
-- **Android and iOS** from one React Native + Expo TypeScript codebase.
-- **FastAPI Backend-for-Frontend** protecting the MyDoc subscriber token, enforcing configurable rate limits, and redacting PII from logs.
-- **Branch-aware caching & state** using TanStack Query + Zustand.
+Медицинским центрам на базе MyDoc сложно и дорого разрабатывать отдельное мобильное приложение для каждой клиники. Пациенты вынуждены записываться по телефону или в мессенджерах, не видят актуальные свободные окна и приходят на приём неподготовленными. Врачи тратят часть времени консультации на сбор первичных жалоб и не имеют удобного мобильного доступа к расписанию и карточкам пациентов.
 
 ---
 
-## Patient Experience
+## Решение
 
-The patient workspace uses a 4-tab navigation structure (**Home · Booking · History · Profile**) and a guided 9-step booking wizard:
-
-1. Select branch (`GET /branches`) -> 2. Filter category -> 3. Pick service (`GET /bookingservices`) -> 4. Pick doctor (`GET /bookingstaff`) -> 5. Pick real date -> 6. Pick free time slot (`GET /bookingavailability`) -> 7. Select existing patient or enter validated patient info with real `/countries` & `/patientsources` -> 8. Confirm (`POST /appointments`) -> 9. View real MyDoc booking confirmation ID and launch **Smart Visit**.
-
----
-
-## Doctor Experience
-
-The doctor workspace uses a 5-tab navigation structure (**Schedule · Patients · Smart Visit · Protocols · Profile**):
-
-- Real-time branch schedule aggregated from `/journal`, `/worktime`, `/users`, `/positions`, and `/userpositions`.
-- Patient card uniting demographics (with masked IIN), visit history, `status=1` exams, linked Smart Visit briefs, and 1-tap launch into the local protocol editor.
-- Local protocol editor supporting multiple templates (*Консультативный приём*, *Первичный осмотр терапевта*, *УЗИ-диагностика*, *Справка / заключение*), draft saving, completion status, and clean document preview — always displaying: **"Локальный демонстрационный протокол — не отправлен в MyDoc"**.
+Мы разработали единое мобильное приложение на React Native (Expo) и серверный BFF-шлюз на Python (FastAPI), который:
+1. Подключается напрямую к официальному REST API MyDoc v1.1 и хранит токен подписчика исключительно на сервере.
+2. Обеспечивает изоляцию данных между филиалами (`MD` и `MD - 2`) и разграничение прав доступа по ролям (`patient` и `doctor`).
+3. Реализует сквозную онлайн-запись по реальным свободным слотам МИС.
+4. Добавляет безопасный локальный модуль **Smart Visit** для структурирования жалоб пациента до приёма.
+5. Предоставляет локальный демонстрационный редактор протоколов врача с честной маркировкой отсутствия синхронизации с МИС.
 
 ---
 
-## Killer Feature — Smart Visit
+## Возможности пациента
 
-Smart Visit bridges the gap between booking an appointment and walking into the consultation room:
-
-1. **Patient prepares for an appointment** — Answers up to 7 optional, non-diagnostic questions in plain language (reason, complaints, duration, triggers/relief, medications, notes, questions).
-2. **Patient submits context** — Original answers are preserved verbatim without dropping details.
-3. **Smart Visit structures the submitted information** — Produces a clear 7-section brief including an *"Items to clarify"* checklist for omitted fields.
-4. **Doctor reviews both views** — Toggles between the **Structured Brief** and **Original Patient Answers** to verify accuracy.
-5. **Doctor edits and transitions to protocol** — Confirms edits and pre-fills Complaints & Anamnesis in the local protocol editor with one tap.
-
-### Clinical Safety Boundaries
-- Smart Visit **does not diagnose** conditions.
-- Smart Visit **does not prescribe** treatments or recommend dosages.
-- The **doctor remains solely responsible** for clinical interpretation and every protocol entry.
-- The current implementation uses **deterministic local structuring** (not an external AI model).
-- **Patient medical data is never sent to external LLM services.**
+- Выбор медицинского центра и переключение филиалов (`MD` и `MD - 2`) с автоматическим сбросом зависимых состояний.
+- Просмотр каталога онлайн-услуг и категорий из MyDoc API.
+- Выбор врача с отображением специализации, длительности, стоимости, а также рейтинга и отзывов (если данные предоставляются API).
+- Просмотр реальных свободных дат и временных слотов.
+- Создание записи на приём в МИС MyDoc и отмена записи.
+- Просмотр предстоящих записей, истории обращений и доступных осмотров (`GET /patient-seeing?status=1`).
+- Просмотр чеков платежей (`GET /paymentchecks`) и честные информационные состояния для разделов, пока не поддержанных API (анализы, фото/видео УЗИ, PDF-документы, бонусы).
+- Заполнение анкеты **Smart Visit** перед визитом.
 
 ---
 
-## MyDoc API Integration
+## Возможности врача
 
-All MyDoc API requests flow exclusively through the FastAPI BFF to `https://api.my-doc.kz/api/`:
-
-- **Authorization**: `Authorization: <MYDOC_API_TOKEN>` (without `Bearer` prefix, strictly per MyDoc API v1.1).
-- **Envelope validation**: Checks `IsSuccess` on every response (even HTTP `200 OK`), mapping business errors such as busy slots (`409`), missing windows (`409`), blacklists (`403`), and missing `online_access` (`403`).
-- **Timezone**: `Asia/Almaty` (`UTC+5`), formatting `last_update_time` as `YYYY-MM-DD HH:MM:SS` without `Z` or `+05:00`.
-- **Rate limiting**: Centralized serialized scheduler (`MYDOC_RATE_LIMIT_INTERVAL_SEC`) configurable for both the increased hackathon test limit (`0.35s`) and production limit (`2.0s`). Safe `GET` requests use TTL caching and exponential backoff; mutating `POST`/`DELETE`/`PATCH` requests are never auto-retried.
-
-<details>
-<summary><strong>Supported MyDoc REST API v1.1 Endpoints (21 endpoints)</strong></summary>
-
-| Domain | Endpoints |
-|---|---|
-| **Branches & Meta** | `GET /branches`, `GET /branches/{id}`, `GET /countries`, `GET /patientsources` |
-| **Catalog & Booking** | `GET /services`, `GET /servicecategories`, `GET /bookingservices`, `GET /bookingstaff`, `GET /bookingavailability` |
-| **Appointments** | `POST /appointments`, `DELETE /appointments/{id}`, `PATCH /appointments/{id}` |
-| **Clinical & Journal** | `GET /journal`, `GET /patients`, `POST /patients`, `GET /patient-seeing` (`status=1` enforced) |
-| **Doctor Schedule** | `GET /worktime`, `GET /users`, `GET /positions`, `GET /userpositions` |
-| **Payments (Read-only)** | `GET /paymentchecks` |
-
-</details>
-
-Full field-level contract: [docs/API_CONTRACT.md](docs/API_CONTRACT.md).
+- Профессиональный интерфейс в цветовой системе «Глубокая мята» (`#2F5D57`).
+- Просмотр расписания дня, статистики записей и рабочего графика (`/journal` + `/worktime`).
+- Фильтрация расписания по дате и конкретному врачу филиала (`/users`, `/positions`, `/userpositions`).
+- Просмотр карточек пациентов (`/patients`) с маскированием телефона и ИИН.
+- Просмотр и редактирование структурированного резюме **Smart Visit** до начала консультации.
+- Работа с локальным редактором медицинских протоколов (черновики, шаблоны, предпросмотр, явный статус «Локальный черновик»).
 
 ---
 
-## Architecture
+## Smart Visit
 
-<div align="center">
-  <img src="assets/architecture/system-architecture.svg" width="860" alt="MyDoc Connected Care System Architecture" />
-</div>
+**Smart Visit** помогает пациенту подготовиться к консультации за 2 минуты и экономит время врача на приёме:
+1. Пациент выбирает быстрые теги жалоб, описывает симптомы своими словами, указывает давность, принимаемые лекарства, аллергии и вопросы к врачу.
+2. Детерминированный локальный алгоритм на backend структурирует ответы пациента в краткое резюме и выделяет пункты, которые врачу стоит уточнить.
+3. Врач открывает готовое резюме в своём кабинете и может перенести жалобы в черновик протокола.
+
+**Гарантии безопасности Smart Visit:**
+- Не ставит диагнозы и не назначает лечение.
+- Не интерпретирует анализы и не заменяет врача.
+- Не отправляет персональные и медицинские данные во внешние LLM.
+
+---
+
+## Запись на приём
+
+Сценарий онлайн-записи полностью работает с реальным MyDoc API:
+
+1. Выбор клиники и филиала (`GET /api/v1/branches`).
+2. Выбор услуги из доступных онлайн-услуг (`GET /api/v1/booking/services?branch_id=...`).
+3. Выбор врача (`GET /api/v1/booking/staff?branch_id=...&service_ids=...`).
+4. Получение реальных свободных дат и слотов (`GET /api/v1/booking/availability`).
+5. Валидация данных пациента на backend и создание записи (`POST /api/v1/appointments`).
+6. Подтверждение созданной записи номером из МИС MyDoc и обновление журнала (`GET /api/v1/journal`).
+
+Повторная автоматическая отправка `POST /appointments` при сетевой ошибке отключена, чтобы исключить дублирование записей.
+
+---
+
+## Интеграция с MyDoc API
+
+Приложение интегрировано со следующими методами MyDoc REST API v1.1 (`https://api.my-doc.kz/api/`):
+
+| Метод MyDoc API | Маршрут BFF | Назначение | Статус проверки |
+|---|---|---|---|
+| `GET /branches` | `GET /api/v1/branches` | Список филиалов (`MD`, `MD - 2`) | Проверено (2 филиала) |
+| `GET /countries` | `GET /api/v1/meta/countries` | Справочник стран | Проверено (25 записей) |
+| `GET /patientsources` | `GET /api/v1/meta/patient-sources` | Источники пациентов | Проверено (5 источников) |
+| `GET /bookingservices` | `GET /api/v1/booking/services` | Онлайн-услуги и категории | Проверено на `MD` и `MD - 2` |
+| `GET /bookingstaff` | `GET /api/v1/booking/staff` | Доступные врачи | Проверено на `MD` и `MD - 2` |
+| `GET /bookingavailability` | `GET /api/v1/booking/availability` | Свободные слоты | Проверено на `MD` и `MD - 2` |
+| `POST /appointments` | `POST /api/v1/appointments` | Создание записи | Проверено (контрольная запись) |
+| `DELETE /appointments/{id}` | `DELETE /api/v1/appointments/{id}` | Отмена записи | Проверено |
+| `PATCH /appointments/{id}` | `PATCH /api/v1/appointments/{id}` | Перенос записи | Реализовано |
+| `GET /journal` | `GET /api/v1/journal` | Журнал записей | Проверено |
+| `GET /worktime`, `/users`, `/positions` | `GET /api/v1/doctor/schedule`, `/staff` | Расписание и штат врача | Проверено |
+| `GET /patients`, `POST /patients` | `GET/POST /api/v1/patients` | Пациенты (только роль `doctor`) | Проверено (маскирование ПДн) |
+| `GET /patient-seeing` (`status=1`) | `GET /api/v1/patient-seeing` | Осмотры пациента | 404 на тестовом токене, мягкая обработка |
+| `GET /reviews`, `/compilereviews` | `GET /api/v1/reviews`, `/reviews/summary` | Отзывы и рейтинги | Проверено |
+| `GET /paymentchecks` | `GET /api/v1/payments/checks` | Чеки платежей (чтение) | Проверено |
+
+Централизованный `SerializedRateLimiter` на backend соблюдает официальное ограничение MyDoc API: **не более 1 запроса в 2 секунды** (`MYDOC_RATE_LIMIT_INTERVAL_SEC=2.0`).
+
+---
+
+## Архитектура
+
+![Схема архитектуры MyDoc Connected Care](assets/architecture/system-architecture.svg)
 
 ```mermaid
-flowchart TD
-    Users["Patient / Doctor"] --> Mobile["React Native + Expo\n(iOS & Android · No API Secrets)"]
-    Mobile -->|"HTTPS / JSON"| BFF["FastAPI BFF Gateway\n(ENV Token · Rate Limiter · TTL Cache · PII Redaction)"]
-    BFF -->|"Real Data · Authorization: TOKEN"| MyDoc["MyDoc REST API v1.1\n(Branches, Booking, Journal, Patients, Seeing)"]
-    BFF -.->|"Local Demo Storage (Not Synced to MyDoc)"| Local["Local Demo Modules\n• Demo Auth\n• Smart Visit Briefs\n• Local Protocol Editor"]
+flowchart LR
+    Mobile["Мобильное приложение\nReact Native + Expo\n(Android / iOS)"]
+    BFF["FastAPI BFF Gateway\nRBAC + Сессии + Маскирование ПДн\nRate Limiter (1 req / 2s) + TTL Cache"]
+    MyDoc["MyDoc REST API v1.1\nhttps://api.my-doc.kz/api/\nФилиалы MD и MD-2"]
+    Local["Локальное Demo-хранилище JSON\nSmart Visit и черновики протоколов\n(не синхронизируется с МИС)"]
+
+    Mobile -- "HTTPS / JSON\nBearer Session Token" --> BFF
+    BFF -- "Authorization: <MYDOC_API_TOKEN>\n(только на сервере)" --> MyDoc
+    BFF --> Local
 ```
 
-Detailed architecture & state management notes: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+---
+
+## Стек технологий
+
+- **Mobile**: React Native 0.88, Expo SDK 58, Expo Router, TypeScript 6, Zustand, TanStack Query, Lucide Icons, Expo Google Fonts (Playfair Display, Manrope).
+- **Backend (BFF)**: Python 3.14, FastAPI, Pydantic v2, httpx, uvicorn, pytest.
+- **Интеграция**: MyDoc REST API v1.1 (`Asia/Almaty`, UTC+5).
 
 ---
 
-## Technology Stack
-
-| Layer | Technologies |
-|---|---|
-| **Mobile** | React Native, Expo, TypeScript, Expo Router, TanStack Query, Zustand, React Hook Form, Zod, Lucide React Native, React Native Safe Area Context, React Native Reanimated, React Native Gesture Handler, Expo Secure Store |
-| **Backend** | Python 3, FastAPI, Pydantic v2, pydantic-settings, HTTPX, Uvicorn, python-dotenv |
-| **Integration** | MyDoc REST API v1.1 (`https://api.my-doc.kz/api/`) |
-| **Testing & Quality** | `pytest`, `pytest-asyncio`, TypeScript strict typecheck (`tsc --noEmit`) |
-
----
-
-## Project Structure
+## Структура проекта
 
 ```text
 mydocSystem/
-├── assets/
-│   ├── architecture/
-│   │   └── system-architecture.svg   # System architecture diagram
-│   └── screenshots/
-│       ├── android/                  # Real Android screenshots (pending capture)
-│       ├── ios/                      # Real iOS screenshots (pending capture)
-│       └── shared/
 ├── backend/
 │   ├── app/
-│   │   ├── api/v1/                   # auth, mydoc, smart_visit, protocols
-│   │   ├── core/                     # config, logging (PII redaction), exceptions
-│   │   ├── integrations/             # mydoc_client, rate_limiter, cache, response_parser
-│   │   ├── schemas/                  # Pydantic request/response validation
-│   │   ├── services/                 # auth, smart_visit, protocol, local_store
-│   │   ├── utils/                    # Asia/Almaty time helpers, IIN/phone masking
-│   │   └── main.py
-│   ├── tests/                        # pytest test suite (12 tests)
-│   ├── requirements.txt
-│   └── .env.example
+│   │   ├── api/v1/            # Маршруты: auth, mydoc, smart_visit, protocols
+│   │   ├── core/              # Конфигурация, security (HMAC-сессии и RBAC), логирование
+│   │   ├── integrations/      # MyDocClient, SerializedRateLimiter (2s), TTLCache, parser
+│   │   ├── schemas/           # Pydantic-схемы валидации
+│   │   ├── services/          # Demo Auth, Smart Visit, Local Protocols, JsonFileStore
+│   │   └── utils/             # Маскирование ИИН/телефона, конвертация Asia/Almaty
+│   ├── tests/                 # Модульные тесты pytest (16 тестов)
+│   ├── .env.example
+│   └── requirements.txt
 ├── mobile/
-│   ├── app/
-│   │   ├── (auth)/                   # role-select, login (Demo Mode)
-│   │   ├── (patient)/                # (tabs) + booking wizard + Smart Visit
-│   │   ├── (doctor)/                 # (tabs) + patient card + Smart Visit Brief + protocol editor/preview
-│   │   ├── _layout.tsx
-│   │   └── index.tsx
+│   ├── app/                   # Expo Router экраны: (auth), (patient), (doctor)
 │   ├── src/
-│   │   ├── components/               # UI design system + domain cards + BranchSelector
-│   │   ├── services/                 # Typed BFF HTTP client
-│   │   ├── store/                    # Zustand stores (session, branch, booking)
-│   │   ├── theme/                    # Clinical Clarity design tokens
-│   │   ├── types/                    # Shared TypeScript contracts
-│   │   └── utils/                    # KZT, duration, Almaty date formatters
+│   │   ├── components/        # Дизайн-система UI и доменные карточки
+│   │   ├── services/          # API-клиент с передачей Bearer-токена
+│   │   ├── store/             # Zustand-хранилища сессии, филиала, записи
+│   │   ├── theme/             # Токены «Тёплая премиальная клиника»
+│   │   ├── types/             # TypeScript-контракты API
+│   │   └── utils/             # Форматирование дат, цен, статусов
 │   ├── app.json
 │   ├── package.json
 │   └── .env.example
-├── docs/                             # Requirements, API contract, architecture, limitations, screenshots guide
-├── scripts/
-│   └── capture-android-screenshots.sh
-└── README.md
+├── assets/
+│   ├── architecture/          # SVG-схема архитектуры
+│   └── screenshots/           # Реальные скриншоты (android/, ios/, shared/)
+├── docs/                      # Аудит, API-контракт, ограничения, iOS-гайд, отчёт
+└── scripts/                   # Скрипт снятия скриншотов через ADB
 ```
 
 ---
 
-## Getting Started
+## Быстрый запуск
 
-### Prerequisites
-- **Node.js** (18+ / tested on v26.15.0) and **npm**
-- **Python** (3.11+ / tested on 3.14.10)
-- **Expo Go** installed on a physical iPhone and/or Android smartphone
-- A valid **MyDoc subscriber API token** for live API integration scenarios
-
----
-
-## Environment Configuration
-
-Never commit `.env` files or API tokens. Copy the `.env.example` templates and fill in local values:
-
-### Backend (`backend/.env`)
-| Variable | Purpose | Example / Default |
-|---|---|---|
-| `MYDOC_API_BASE_URL` | MyDoc REST API v1.1 base URL | `https://api.my-doc.kz/api` |
-| `MYDOC_API_TOKEN` | Subscriber token (**server-side only**) | `replace-with-your-mydoc-subscriber-token` |
-| `MYDOC_RATE_LIMIT_INTERVAL_SEC` | Minimum interval between MyDoc calls | `0.35` (test) / `2.0` (prod) |
-| `MYDOC_CACHE_TTL_SEC` | Reference catalog TTL cache (seconds) | `300` |
-| `DEMO_AUTH_ENABLED` | Enable Demo Mode login | `true` |
-
-### Mobile (`mobile/.env`)
-| Variable | Purpose | Example |
-|---|---|---|
-| `EXPO_PUBLIC_API_BASE_URL` | Reachable URL of your FastAPI BFF | `http://192.168.1.50:8000` |
-
-> **Important for physical phones:** Do **not** use `localhost` in `mobile/.env` when testing on a real Android phone or iPhone. Use your computer's LAN IP (on the same Wi-Fi) or a public tunnel URL pointing to port `8000`. Never place `MYDOC_API_TOKEN` in `mobile/.env`.
-
----
-
-## Running the Backend
+### 1. Запуск Backend (FastAPI)
 
 ```bash
 cd backend
 python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+.venv/bin/pip install -r requirements.txt
 cp .env.example .env
-# Edit backend/.env and set MYDOC_API_TOKEN
+# Укажите ваш MYDOC_API_TOKEN в backend/.env
+.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-Start the FastAPI server:
-
-```bash
-uvicorn app.main:app --host 0.0.0.0 --port 8000
-```
-
-Verify health and run backend tests:
+Проверка работоспособности сервера:
 
 ```bash
 curl http://localhost:8000/health
-PYTHONPATH=. pytest -v
 ```
 
----
+Запуск автотестов backend:
 
-## Running the Mobile App
+```bash
+cd backend
+PYTHONPATH=. .venv/bin/pytest tests/ -v
+```
+
+### 2. Запуск Mobile (Expo)
 
 ```bash
 cd mobile
 npm install --legacy-peer-deps
 cp .env.example .env
-# Edit mobile/.env and set EXPO_PUBLIC_API_BASE_URL to your reachable backend URL
+# Укажите IP вашего компьютера в mobile/.env (например, http://192.168.1.42:8000)
+npx expo start
 ```
 
-Verify TypeScript types:
+> Почему требуется `--legacy-peer-deps`? Пакеты Expo SDK 58 и `@expo-google-fonts/*` имеют разные диапазоны peer-зависимостей для React 19.3; флаг `--legacy-peer-deps` позволяет корректно установить совместимые пакеты, что проверено сборкой Metro и `tsc --noEmit`.
+
+Проверка типов TypeScript:
 
 ```bash
+cd mobile
 npm run typecheck
 ```
 
-Start Expo with tunnel mode:
-
-```bash
-npx expo start --tunnel
-```
-
 ---
 
-## iOS / Expo Go
+## Конфигурация окружения
 
-1. Install **Expo Go** from the App Store on a physical iPhone.
-2. Ensure the FastAPI backend is running and reachable from the iPhone (`EXPO_PUBLIC_API_BASE_URL`).
-3. Run `npx expo start --tunnel` inside `mobile/`.
-4. Scan the QR code with the iPhone Camera app to open directly in **Expo Go**.
-5. Keep both the backend server and Expo tunnel active during live evaluation.
+### Backend (`backend/.env`)
 
----
-
-## Android
-
-1. Install **Expo Go** on an Android device (or launch an Android Emulator).
-2. Run `npx expo start --tunnel` (or `npm run android` for a local emulator/USB device).
-3. Scan the QR code in Expo Go. On Android Emulator, `mobile/src/services/api.ts` automatically maps localhost fallback to `http://10.0.2.2:8000`.
-
----
-
-## Demo Mode & Limitations
-
-Every feature not yet exposed by MyDoc REST API v1.1 is transparently labeled in the UI and documented in [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md):
-
-| Feature | MyDoc API v1.1 Status | Current App Behavior |
+| Переменная | Описание | Значение по умолчанию |
 |---|---|---|
-| **Patient & Doctor Auth** | Not yet published | Local **Demo Mode** without mandatory registration barrier |
-| **Clinical Protocols** | Not exposed in API v1.1 | Local editor & preview labeled *"Локальный демонстрационный протокол — не отправлен в MyDoc"* |
-| **Smart Visit** | Value-add hackathon feature | Local deterministic structuring + JSON storage on BFF |
-| **Exams (`/patient-seeing`)** | `status=1` required; may return `404`/empty on test subscriber | Real API call with `status=1` and graceful fallback state |
-| **Payments (Kaspi / WebKassa)** | Read-only `/paymentchecks`; no mobile checkout trigger | Displays real checks (if present) + honest integration notice; no simulated charges |
+| `MYDOC_API_BASE_URL` | Базовый URL MyDoc API | `https://api.my-doc.kz/api` |
+| `MYDOC_API_TOKEN` | Токен подписчика MyDoc (только на сервере) | (задаётся в `.env`) |
+| `MYDOC_RATE_LIMIT_INTERVAL_SEC` | Минимальный интервал между запросами к MyDoc | `2.0` |
+| `CORS_ALLOW_ORIGINS` | Разрешённые origins для браузерных клиентов | `http://localhost:8081,...` |
+| `DEMO_AUTH_ENABLED` | Включение демонстрационного входа | `true` |
+| `SESSION_TTL_SEC` | Время жизни сессионного токена BFF (сек.) | `86400` |
+
+### Mobile (`mobile/.env`)
+
+| Переменная | Описание |
+|---|---|
+| `EXPO_PUBLIC_API_BASE_URL` | Адрес запущенного FastAPI BFF (например, `http://192.168.1.42:8000`) |
 
 ---
 
-## Security & Privacy
+## Запуск Android
 
-- **MyDoc API token is stored strictly on the backend** via environment variables and is never bundled in React Native or returned to clients.
-- **Secrets are loaded through `.env`** and excluded from version control via [`.gitignore`](.gitignore).
-- **Sensitive patient information is not written to logs** — structured backend logging redacts `Authorization`, `token`, `password`, `iin`, `cl_iin`, `phone`, and `cl_phone`.
-- **IIN values are masked** (`900515******`) in patient lists and headers.
-- **Demo data is synthetic**; demo authentication is explicitly marked and is **not** production authentication.
-- **Local protocols are not synchronized with MyDoc** and are clearly badged as local demo documents.
-- **No external LLM processing** of patient data occurs in Smart Visit.
+1. Запустите Waydroid или подключите Android-смартфон по USB (с включённой отладкой по USB).
+2. Установите приложение **Expo Go** на Android.
+3. Убедитесь, что `EXPO_PUBLIC_API_BASE_URL` указывает на IP хост-машины (для Waydroid обычно `http://192.168.240.1:8000`, для Android Emulator `http://10.0.2.2:8000`, для физического устройства в Wi-Fi локальный LAN IP компьютера).
+4. Выполните `cd mobile && npx expo start` и откройте проект в Expo Go.
 
 ---
 
-## Team
+## Запуск iOS
 
-Structured for parallel execution by a 3-person hackathon team (see [docs/TEAM_WORKFLOW.md](docs/TEAM_WORKFLOW.md)):
+> Важно: на физическом iPhone адрес `localhost` (`127.0.0.1`) указывает на сам iPhone, а не на компьютер с запущенным FastAPI backend. Поэтому в `mobile/.env` обязательно указывать локальный IP компьютера в Wi-Fi сети (например, `http://192.168.1.42:8000`) или публичный URL туннеля.
 
-- **Tech Lead** — System architecture, FastAPI BFF, MyDoc API v1.1 integration, rate limiting, security, shared TypeScript contracts.
-- **Teammate 2 (iOS & QA)** — Real iPhone / Expo Go validation, Android verification, safe areas, keyboard UX, smoke testing scenarios A–E.
-- **Teammate 3 (UI & Product)** — Design system components, patient booking UX, Smart Visit screens, documentation, and 3-minute live demo.
+1. Установите **Expo Go** из App Store на iPhone.
+2. Запустите backend на компьютере (`--host 0.0.0.0 --port 8000`).
+3. Запустите Expo с туннелем:
+   ```bash
+   cd mobile
+   npx expo start --tunnel
+   ```
+4. Отсканируйте QR-код камерой iPhone и откройте приложение в Expo Go.
 
----
-
-## Roadmap
-
-- [ ] Capture and commit real **Android** and **iOS** screenshots to `assets/screenshots/` (see [docs/README_SCREENSHOTS.md](docs/README_SCREENSHOTS.md)).
-- [ ] Replace Demo Auth with official MyDoc patient/doctor authentication endpoints once published.
-- [ ] Connect native protocol templates and PNG digital signature sync when MyDoc protocol write APIs become available.
-- [ ] Add appointment rescheduling UI backed by the already-integrated `PATCH /api/v1/appointments/{id}` BFF endpoint.
-- [ ] Integrate mobile push notifications alongside MyDoc's existing Green API WhatsApp notifications.
+Подробная инструкция по тестированию и снятию скриншотов на iPhone приведена в [docs/IOS_TESTING_GUIDE.md](docs/IOS_TESTING_GUIDE.md).
 
 ---
 
-## License
+## Демонстрационный режим
 
-Developed for **MedTech Hackathon 2026** (MyDoc Case, ТОО «La Fiesta Petro» / SKO Hub). Licensing and intellectual property transfer terms follow the official Hackathon Regulations documented in [MEDTECH_HACKATHON_MYDOC_FULL.md](MEDTECH_HACKATHON_MYDOC_FULL.md).
+Официальный API MyDoc v1.1 не содержит методов мобильной авторизации пациента и врача. По согласованию с организаторами хакатона реализован явный **Demo Auth**:
+- Выбор роли («Пациент» или «Врач») на стартовом экране без блокирующей первичной регистрации.
+- Выдача подписанного `HMAC-SHA256` сессионного токена BFF с проверкой срока действия, роли и списка разрешённых филиалов.
+- Тестовые данные настраиваются в `backend/.env` и не зашиты в мобильное приложение.
+
+---
+
+## Ограничения и неподдерживаемые функции
+
+Полный перечень с цитатами из переписки организаторов находится в [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md):
+- **Авторизация**: используется Demo Auth на BFF (методы мобильного входа отсутствуют в API v1.1).
+- **Протоколы врача**: сохраняются локально в JSON на BFF с явным статусом «Локальный черновик» и предупреждением «Не отправлено в MyDoc». Электронная подпись не имитируется.
+- **Осмотры (`/patient-seeing`)**: в тестовом контуре API возвращает 404; приложение мягко отображает состояние недоступности без фиктивных данных.
+- **Онлайн-оплата Kaspi / WebKassa**: не имитируется; отображаются только реальные чеки из `GET /paymentchecks`.
+- **Анализы, фото/видео УЗИ, PDF-документы, бонусы, серверный push**: методы отсутствуют в API v1.1; в интерфейсе показаны честные информационные состояния.
+- **iOS-тестирование**: на Linux-машине невозможно запустить Xcode; физическое тестирование на iPhone ожидает проверки участником команды.
+
+---
+
+## Безопасность и конфиденциальность
+
+- Токен подписчика `MYDOC_API_TOKEN` хранится исключительно в `backend/.env` и никогда не попадает в код мобильного приложения.
+- Все защищённые маршруты BFF требуют действительный сессионный токен (`Authorization: Bearer ...`), проверяют роль (`patient` / `doctor`), доступ к филиалу (`allowed_branch_ids`) и изоляцию данных пациента.
+- Телефоны и ИИН маскируются в API-ответах и не выводятся в открытые логи.
+- Медицинские данные и анкеты Smart Visit не передаются во внешние AI/LLM-сервисы.
+- Файлы `.env` и локальные JSON-хранилища добавлены в `.gitignore`.
+
+---
+
+## Команда
+
+Команда **Without Testing Function** (MedTech Hackathon 2026, кейс MyDoc).
+
+---
+
+## Дорожная карта
+
+1. Подключение официального API мобильной авторизации MyDoc (WhatsApp OTP / пароль) после его публикации.
+2. Интеграция сохранения медицинских протоколов и получения шаблонов напрямую в МИС MyDoc.
+3. Подключение разделов анализов, медиафайлов УЗИ, PDF-документов и бонусной программы по мере выхода новых методов API.
+4. Завершение проверки и добавление реальных скриншотов с физического iPhone.
+
+---
+
+## Лицензия
+
+Проект распространяется по лицензии MIT (см. [mobile/LICENSE](mobile/LICENSE)).
