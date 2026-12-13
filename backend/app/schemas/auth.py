@@ -22,3 +22,4 @@ class DemoSessionResponse(BaseModel):
     doctor_id: Optional[int] = None
     allowed_branch_ids: list[int] = Field(default_factory=list)
     session_token: str
+    expires_in_sec: int = 86400
