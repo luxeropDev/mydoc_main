@@ -6,7 +6,7 @@
 - **Base URL**: `https://api.my-doc.kz/api/`
 - **Авторизация**: `Authorization: <MYDOC_API_TOKEN>` (без префикса `Bearer`). Хранится только на backend.
 - **Часовой пояс**: `Asia/Almaty` (`UTC+5`). В `last_update_time` / `update_after` передавать `YYYY-MM-DD HH:MM:SS` без `Z` и `+05:00`.
-- **Rate Limit**: по документации — 1 запрос в 2 секунды; для тестового токена лимит увеличен. На backend реализуется конфигурируемый сериализованный scheduler (`MYDOC_RATE_LIMIT_INTERVAL_SEC`).
+- **Rate Limit**: по официальной документации REST API v1.1 — **не более 1 запроса в 2 секунды**. На backend реализован централизованный сериализованный rate limiter (`MYDOC_RATE_LIMIT_INTERVAL_SEC=2.0` по умолчанию).
 - **Конверт ответа**:
 ```json
 {
@@ -50,12 +50,14 @@
 
 ## Backend BFF API (маршруты нашего FastAPI шлюза)
 
-Мобильное приложение обращается **только** к нашему FastAPI backend (`/api/v1/...`), никогда напрямую к `api.my-doc.kz`:
+Мобильное приложение обращается **только** к нашему FastAPI backend (`/api/v1/...`), никогда напрямую к `api.my-doc.kz`. Все защищённые маршруты требуют заголовок `Authorization: Bearer <session_token>` и проверяют срок действия сессии, роль (`patient` / `doctor`), доступ к филиалу (`allowed_branch_ids`) и принадлежность данных пациента:
 
-- `GET /health` — проверка состояния сервиса и конфигурации.
-- `POST /api/v1/auth/demo-login` — демонстрационная авторизация (роль `patient` / `doctor`, телефон, пароль/код) с возвратом `demo_mode: true`.
-- `GET /api/v1/auth/demo-accounts` — список подсказок ролей (без раскрытия секретных паролей).
-- `GET /api/v1/branches` — прокси `GET /branches` (кэшируемый).
+- `GET /health` — проверка состояния сервиса и конфигурации (публичный).
+- `GET /api/v1/auth/demo-hints` — список безопасных подсказок ролей без паролей (публичный).
+- `POST /api/v1/auth/demo-login` — демонстрационная авторизация (роль `patient` / `doctor`, телефон, пароль/код) с выдачей подписанного сессионного токена (`demo_mode: true`).
+- `GET /api/v1/auth/me` — проверка текущей сессии.
+- `POST /api/v1/auth/logout` — отзыв текущего сессионного токена.
+- `GET /api/v1/branches`, `GET /api/v1/branches/{branch_id}` — прокси `/branches` с фильтрацией по `allowed_branch_ids`.
 - `GET /api/v1/meta/countries`, `GET /api/v1/meta/patient-sources` — прокси справочников (кэшируемые).
 - `GET /api/v1/booking/services` — прокси `GET /bookingservices`.
 - `GET /api/v1/booking/staff` — прокси `GET /bookingstaff`.
@@ -63,11 +65,12 @@
 - `POST /api/v1/appointments` — валидация и прокси `POST /appointments`.
 - `DELETE /api/v1/appointments/{id}` — прокси `DELETE /appointments/{id}`.
 - `PATCH /api/v1/appointments/{id}` — прокси `PATCH /appointments/{id}`.
-- `GET /api/v1/journal` — прокси `GET /journal` + обогащение названиями услуг/врачей из кэша филиала.
-- `GET /api/v1/patients`, `POST /api/v1/patients` — прокси `/patients`.
-- `GET /api/v1/patient-seeing` — прокси `GET /patient-seeing` с принудительным `status=1`.
-- `GET /api/v1/doctor/schedule` — агрегация `GET /journal` + `GET /worktime` + `GET /users` + `GET /positions` для врача и филиала.
-- `GET /api/v1/doctor/staff` — список сотрудников/врачей филиала (`GET /users` + `GET /positions` + `GET /userpositions`).
+- `GET /api/v1/journal` — прокси `GET /journal` + обогащение названиями услуг/врачей (с изоляцией данных пациента).
+- `GET /api/v1/patients`, `POST /api/v1/patients` — прокси `/patients` (**только для роли `doctor`**, телефоны и ИИН маскируются).
+- `GET /api/v1/patient-seeing` — прокси `GET /patient-seeing` с принудительным `status=1` и мягкой обработкой 404.
+- `GET /api/v1/doctor/schedule` — агрегация `GET /journal` + `GET /worktime` (**только для роли `doctor`**).
+- `GET /api/v1/doctor/staff` — список врачей филиала (**только для роли `doctor`**).
 - `GET /api/v1/payments/checks` — прокси `GET /paymentchecks` (только чтение).
-- `GET / POST / PATCH /api/v1/smart-visit` — локальное демо-хранилище анкет и структурированных Smart Visit Brief.
-- `GET / POST / PUT /api/v1/protocols` — локальное демо-хранилище протоколов врача с флагом `synced_to_mydoc: false`.
+- `GET /api/v1/reviews`, `GET /api/v1/reviews/summary` — прокси `GET /reviews` и `GET /compilereviews`.
+- `GET / POST / PATCH /api/v1/smart-visit` — локальное хранилище анкет Smart Visit (`PATCH` — только для роли `doctor`).
+- `GET / POST / PUT /api/v1/protocols` — локальное хранилище черновиков протоколов с `synced_to_mydoc: false` (`POST`/`PUT` — только для роли `doctor`).
