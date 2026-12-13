@@ -145,9 +145,16 @@ class LocalRecordsService:
         settings = get_settings()
         # Synthetic DEMO data is attached ONLY to the organizer-provided test patient: real patient
         # cards opened by a doctor never get invented results (they see an honest empty state).
-        if not settings.demo_records_enabled or settings.demo_patient_id is None:
+        # In MYDOC_MODE=synthetic the only seeded card is the fictional demo patient.
+        if settings.is_synthetic_mydoc:
+            from app.integrations.synthetic_mydoc import SYNTHETIC_PATIENT_ID
+
+            seed_patient_id: Optional[int] = SYNTHETIC_PATIENT_ID
+        else:
+            seed_patient_id = settings.demo_patient_id
+        if not settings.demo_records_enabled or seed_patient_id is None:
             return
-        if int(patient_id) != int(settings.demo_patient_id):
+        if int(patient_id) != int(seed_patient_id):
             return
         key = (int(patient_id), int(branch_id))
         if key in self._seeded:

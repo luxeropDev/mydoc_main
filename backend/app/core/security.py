@@ -66,9 +66,47 @@ def _is_weak_or_insecure_secret(secret: str, settings: Settings) -> Optional[str
     return None
 
 
+_PUBLIC_DEFAULT_DEMO_PASSWORDS = {"demo-patient-pass", "demo-doctor-pass", "change-me-local-only"}
+MIN_PUBLIC_DEMO_PASSWORD_LEN = 12
+
+
+def _validate_public_demo(cfg: Settings) -> None:
+    """Public exposure (tunnel/VPS) must never allow password-less or default-password logins."""
+    problems: list[str] = []
+    if cfg.quick_login_effective:
+        problems.append("DEMO_QUICK_LOGIN_ENABLED must be false (phone-only login)")
+    if cfg.docs_effective:
+        problems.append("API_DOCS_ENABLED must be false")
+    if "*" in cfg.cors_origins_list:
+        problems.append("wildcard CORS is forbidden")
+    for name, pwd in (("DEMO_PATIENT_PASSWORD", cfg.demo_patient_password),
+                      ("DEMO_DOCTOR_PASSWORD", cfg.demo_doctor_password)):
+        clean = (pwd or "").strip()
+        if clean.lower() in _PUBLIC_DEFAULT_DEMO_PASSWORDS or len(clean) < MIN_PUBLIC_DEMO_PASSWORD_LEN:
+            problems.append(f"{name} must be a non-default password of at least {MIN_PUBLIC_DEMO_PASSWORD_LEN} chars")
+    err = _is_weak_or_insecure_secret(cfg.session_secret, cfg)
+    if err:
+        problems.append(err)
+    # Data isolation: a public BFF must not be able to reach real patients at all.
+    if not cfg.is_synthetic_mydoc:
+        problems.append("MYDOC_MODE must be 'synthetic' (no real MyDoc API behind a public URL)")
+    if cfg.mydoc_api_token.strip():
+        problems.append("MYDOC_API_TOKEN must be empty")
+    if cfg.demo_patient_id is not None or cfg.demo_doctor_id is not None:
+        problems.append("DEMO_PATIENT_ID / DEMO_DOCTOR_ID must be empty (real MIS ids)")
+    storage = Path(cfg.local_storage_dir).expanduser().resolve()
+    dev_storage = (Path(__file__).resolve().parents[2] / "data").resolve()
+    if storage == dev_storage or Path(cfg.local_storage_dir).as_posix().rstrip("/") in {"./data", "data"}:
+        problems.append("LOCAL_STORAGE_DIR must be a separate demo directory, not the developer DB (backend/data)")
+    if problems:
+        raise RuntimeError("Unsafe PUBLIC_DEMO configuration: " + "; ".join(problems))
+
+
 def validate_security_config(settings: Optional[Settings] = None) -> None:
-    """Fails fast if production security configuration is missing or unsafe."""
+    """Fails fast if production / public-demo security configuration is missing or unsafe."""
     cfg = settings or get_settings()
+    if cfg.public_demo:
+        _validate_public_demo(cfg)
     if cfg.is_production:
         if cfg.demo_auth_enabled:
             raise RuntimeError("Unsafe production security configuration: DEMO_AUTH_ENABLED must not be true in production.")

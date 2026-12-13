@@ -16,6 +16,9 @@ def _reset_singletons() -> None:
     ai_protocol_service.reset_ai_protocol_service()
     mydoc.booking_idempotency.reset()
     security.reset_revocation_store()
+    from app.integrations.mydoc_client import reset_mydoc_clients
+
+    reset_mydoc_clients()
 
 
 @pytest.fixture(autouse=True)

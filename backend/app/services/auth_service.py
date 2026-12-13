@@ -112,7 +112,7 @@ async def perform_demo_login(
 
     # Fetch allowed branch IDs from MyDoc if token is configured (best-effort)
     allowed_branch_ids: list[int] = []
-    if settings.has_mydoc_token:
+    if settings.mydoc_available:
         try:
             branches_env = await client.get("branches", use_cache=True)
             if isinstance(branches_env.data, list):
@@ -125,7 +125,7 @@ async def perform_demo_login(
         if role_branches:
             allowed_branch_ids = [b for b in allowed_branch_ids if b in set(role_branches)]
 
-    if req.role == "patient" and settings.has_mydoc_token:
+    if req.role == "patient" and settings.mydoc_available:
         patient_id, card_name = await _resolve_patient_binding(client, expected_phone, patient_id)
         if card_name:
             display_name = str(card_name)[:120]  # name as in the bound MyDoc card

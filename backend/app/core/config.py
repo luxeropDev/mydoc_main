@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     mydoc_rate_limit_interval_sec: float = 2.0
     mydoc_request_timeout_sec: float = 20.0
     mydoc_cache_ttl_sec: int = 300
+    # "live" = real MyDoc REST API (needs MYDOC_API_TOKEN); "synthetic" = in-process fictional
+    # MyDoc (no network, no token, no real patients). PUBLIC_DEMO requires "synthetic".
+    mydoc_mode: str = "live"
 
     # Server & Security
     # Modes: "development" (local), "demo" (hackathon presentation), "production".
@@ -28,6 +31,10 @@ class Settings(BaseSettings):
     cors_allow_origins: str = "http://localhost:8081,http://localhost:19006,http://localhost:3000,http://127.0.0.1:8081"
     session_ttl_sec: int = 86400
     session_secret: str = ""
+    # true when the BFF is reachable from the internet (HTTPS tunnel / VPS for the jury).
+    # Startup then fails unless: quick login & API docs are off, demo passwords are strong and
+    # not the public defaults, SESSION_SECRET is strong, CORS has no wildcard.
+    public_demo: bool = False
 
     # Demo Auth (official auth API not yet available in MyDoc v1.1)
     # None = auto: enabled in development/demo, ALWAYS disabled in production.
@@ -135,6 +142,15 @@ class Settings(BaseSettings):
     @property
     def demo_doctor_branches(self) -> list[int]:
         return self._parse_ids(self.demo_doctor_branch_ids)
+
+    @property
+    def is_synthetic_mydoc(self) -> bool:
+        return self.mydoc_mode.strip().lower() == "synthetic"
+
+    @property
+    def mydoc_available(self) -> bool:
+        """A MyDoc backend (real with token, or synthetic) can answer requests."""
+        return self.is_synthetic_mydoc or self.has_mydoc_token
 
     @property
     def has_mydoc_token(self) -> bool:

@@ -211,10 +211,29 @@ class MyDocClient:
 
 
 _shared_client: Optional[MyDocClient] = None
+_shared_synthetic: Optional[Any] = None
 
 
 def get_mydoc_client() -> MyDocClient:
-    global _shared_client
+    """Real MyDoc client, or the in-process synthetic one when MYDOC_MODE=synthetic.
+
+    In synthetic mode the real client is never constructed, so the token is never read and no
+    request can leave the process towards api.my-doc.kz.
+    """
+    global _shared_client, _shared_synthetic
+    settings = get_settings()
+    if settings.is_synthetic_mydoc:
+        if _shared_synthetic is None:
+            from app.integrations.synthetic_mydoc import SyntheticMyDocClient
+
+            _shared_synthetic = SyntheticMyDocClient(demo_patient_phone=settings.demo_patient_phone)
+        return _shared_synthetic  # type: ignore[return-value]
     if _shared_client is None:
         _shared_client = MyDocClient()
     return _shared_client
+
+
+def reset_mydoc_clients() -> None:
+    global _shared_client, _shared_synthetic
+    _shared_client = None
+    _shared_synthetic = None
