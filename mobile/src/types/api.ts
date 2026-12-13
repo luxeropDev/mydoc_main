@@ -121,6 +121,25 @@ export interface CreatedAppointment {
   duration: number;
 }
 
+export interface RescheduleAppointmentPayload {
+  day: string;
+  time_from: string;
+  master_id: number;
+  service_ids: string;
+  branch_id?: number;
+}
+
+export interface RescheduledAppointment {
+  id: number;
+  day: string;
+  time_from: string;
+  time_to: string;
+  master_id: number;
+  patient_id?: number;
+  duration?: number;
+  total_cost?: number;
+}
+
 export interface JournalDetail {
   detail_id: number;
   service_id: number;
