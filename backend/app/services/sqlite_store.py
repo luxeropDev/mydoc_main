@@ -1,6 +1,7 @@
 import json
 import sqlite3
 import threading
+import time
 from pathlib import Path
 from typing import Any, Optional
 
@@ -69,6 +70,95 @@ CREATE TABLE IF NOT EXISTS revoked_tokens (
 CREATE INDEX IF NOT EXISTS idx_revoked_tokens_expires ON revoked_tokens(expires_at);
 """
 
+SCHEMA_VERSION = 2
+
+# v1 -> v2: local protocol lifecycle (draft / prepared / completed_local + sync_status=not_synced),
+# template codes, AI-assisted flag; local DEMO records and in-app notifications.
+_MIGRATION_V2_SQL = """
+CREATE TABLE local_protocols_v2 (
+    id TEXT PRIMARY KEY,
+    branch_id INTEGER NOT NULL,
+    appointment_id INTEGER,
+    smart_visit_id TEXT,
+    patient_id INTEGER,
+    patient_name TEXT NOT NULL,
+    doctor_id INTEGER,
+    doctor_name TEXT NOT NULL,
+    visit_date TEXT NOT NULL,
+    template_type TEXT NOT NULL,
+    template_code TEXT NOT NULL DEFAULT 'consultation'
+        CHECK (template_code IN ('specialist', 'ultrasound', 'consultation', 'certificate')),
+    status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'prepared', 'completed_local')),
+    sync_status TEXT NOT NULL DEFAULT 'not_synced' CHECK (sync_status = 'not_synced'),
+    ai_assisted INTEGER NOT NULL DEFAULT 0 CHECK (ai_assisted IN (0, 1)),
+    fields_json TEXT NOT NULL,
+    synced_to_mydoc INTEGER NOT NULL DEFAULT 0 CHECK (synced_to_mydoc = 0),
+    disclaimer TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+INSERT INTO local_protocols_v2 (
+    id, branch_id, appointment_id, smart_visit_id, patient_id, patient_name, doctor_id, doctor_name,
+    visit_date, template_type, template_code, status, sync_status, ai_assisted, fields_json,
+    synced_to_mydoc, disclaimer, created_at, updated_at
+)
+SELECT
+    id, branch_id, appointment_id, smart_visit_id, patient_id, patient_name, doctor_id, doctor_name,
+    visit_date, template_type,
+    CASE
+        WHEN template_type LIKE '%УЗИ%' THEN 'ultrasound'
+        WHEN template_type LIKE 'Справка%' THEN 'certificate'
+        WHEN template_type IN ('Первичный осмотр', 'Протокол специалиста') THEN 'specialist'
+        ELSE 'consultation'
+    END,
+    CASE status WHEN 'completed' THEN 'completed_local' ELSE status END,
+    'not_synced', 0, fields_json, 0, disclaimer, created_at, updated_at
+FROM local_protocols;
+DROP TABLE local_protocols;
+ALTER TABLE local_protocols_v2 RENAME TO local_protocols;
+CREATE INDEX IF NOT EXISTS idx_protocols_branch ON local_protocols(branch_id);
+CREATE INDEX IF NOT EXISTS idx_protocols_patient ON local_protocols(patient_id);
+CREATE INDEX IF NOT EXISTS idx_protocols_doctor ON local_protocols(doctor_id);
+CREATE INDEX IF NOT EXISTS idx_protocols_updated ON local_protocols(updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_protocols_status ON local_protocols(status);
+
+CREATE TABLE IF NOT EXISTS local_records (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('lab_result', 'document', 'media', 'payment', 'bonus')),
+    branch_id INTEGER NOT NULL,
+    patient_id INTEGER NOT NULL,
+    appointment_id INTEGER,
+    protocol_id TEXT REFERENCES local_protocols(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT '',
+    record_date TEXT NOT NULL,
+    amount REAL,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    origin TEXT NOT NULL CHECK (origin IN ('demo_seed', 'local')),
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_records_scope ON local_records(patient_id, branch_id, kind);
+CREATE INDEX IF NOT EXISTS idx_records_date ON local_records(record_date DESC);
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id TEXT PRIMARY KEY,
+    recipient_role TEXT NOT NULL CHECK (recipient_role IN ('patient', 'doctor')),
+    recipient_id TEXT NOT NULL,
+    branch_id INTEGER NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('booking_created', 'booking_cancelled', 'booking_rescheduled',
+        'reminder', 'document_new', 'protocol_ready')),
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    channel_whatsapp TEXT NOT NULL DEFAULT 'not_configured'
+        CHECK (channel_whatsapp IN ('not_configured', 'sent', 'failed')),
+    related_id TEXT,
+    is_read INTEGER NOT NULL DEFAULT 0 CHECK (is_read IN (0, 1)),
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON notifications(recipient_role, recipient_id, created_at DESC);
+"""
+
 
 class LocalSQLiteStore:
     """ACID-safe local SQLite storage for non-API demo features (Smart Visit & local protocol drafts).
@@ -95,13 +185,50 @@ class LocalSQLiteStore:
 
     def _init_schema(self) -> None:
         with self._lock:
+            existed = self._db_path.exists() and self._db_path.stat().st_size > 0
             conn = self._connect()
             try:
                 conn.execute("PRAGMA journal_mode=WAL;")
+                version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+                if version >= SCHEMA_VERSION:
+                    return
+                if existed and version < 2:
+                    self._backup_before_migration(conn, version)
                 with conn:
                     conn.executescript(_SCHEMA_SQL)
+                # executescript() manages its own transaction; the v2 script is idempotent only as a whole,
+                # so it runs inside an explicit transaction and bumps user_version atomically.
+                conn.execute("PRAGMA foreign_keys=OFF;")
+                conn.executescript("BEGIN;\n" + _MIGRATION_V2_SQL + f"\nPRAGMA user_version={SCHEMA_VERSION};\nCOMMIT;")
+                conn.execute("PRAGMA foreign_keys=ON;")
+                logger.info("SQLite schema migrated", extra={"extra_data": {"from": version, "to": SCHEMA_VERSION}})
             finally:
                 conn.close()
+        self._restrict_permissions()
+
+    def _backup_before_migration(self, conn: sqlite3.Connection, version: int) -> None:
+        """Consistent copy of the DB (incl. WAL) before a schema change. Never deletes anything."""
+        target = self._db_path.with_name(f"{self._db_path.name}.pre-v{SCHEMA_VERSION}-{int(time.time())}.bak")
+        backup_conn = sqlite3.connect(str(target))
+        try:
+            conn.backup(backup_conn)
+        finally:
+            backup_conn.close()
+        try:
+            target.chmod(0o600)
+        except OSError:
+            pass
+        logger.info("SQLite backup created before migration", extra={"extra_data": {"from_version": version}})
+
+    def _restrict_permissions(self) -> None:
+        # Local medical demo data: owner read/write only.
+        for suffix in ("", "-wal", "-shm"):
+            path = Path(str(self._db_path) + suffix)
+            try:
+                if path.exists():
+                    path.chmod(0o600)
+            except OSError:
+                pass
 
     # --- Smart Visits ---
 
@@ -238,9 +365,9 @@ class LocalSQLiteStore:
         sql = f"""
         {verb} INTO local_protocols (
             id, branch_id, appointment_id, smart_visit_id, patient_id, patient_name,
-            doctor_id, doctor_name, visit_date, template_type, status,
-            fields_json, synced_to_mydoc, disclaimer, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+            doctor_id, doctor_name, visit_date, template_type, template_code, status,
+            sync_status, ai_assisted, fields_json, synced_to_mydoc, disclaimer, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'not_synced', ?, ?, 0, ?, ?, ?)
         """
         params = (
             item["id"],
@@ -253,7 +380,9 @@ class LocalSQLiteStore:
             item["doctor_name"],
             item["visit_date"],
             item.get("template_type", "Консультативный приём"),
-            item.get("status", "draft"),
+            item.get("template_code", "consultation"),
+            "completed_local" if item.get("status") == "completed" else item.get("status", "draft"),
+            1 if item.get("ai_assisted") else 0,
             json.dumps(item.get("fields", {}), ensure_ascii=False),
             item["disclaimer"],
             item["created_at"],
@@ -275,10 +404,13 @@ class LocalSQLiteStore:
         fields: dict[str, Any],
         disclaimer: str,
         updated_at: str,
+        template_code: str = "consultation",
+        ai_assisted: bool = False,
     ) -> bool:
         sql = """
         UPDATE local_protocols
-        SET template_type = ?, status = ?, fields_json = ?, disclaimer = ?, updated_at = ?, synced_to_mydoc = 0
+        SET template_type = ?, template_code = ?, status = ?, ai_assisted = ?, fields_json = ?, disclaimer = ?,
+            updated_at = ?, synced_to_mydoc = 0, sync_status = 'not_synced'
         WHERE id = ?
         """
         with self._lock:
@@ -289,7 +421,9 @@ class LocalSQLiteStore:
                         sql,
                         (
                             template_type,
+                            template_code,
                             status,
+                            1 if ai_assisted else 0,
                             json.dumps(fields, ensure_ascii=False),
                             disclaimer,
                             updated_at,
@@ -325,6 +459,8 @@ class LocalSQLiteStore:
         branch_id: Optional[int] = None,
         patient_id: Optional[int] = None,
         doctor_id: Optional[int] = None,
+        status: Optional[str] = None,
+        template_code: Optional[str] = None,
     ) -> list[dict[str, Any]]:
         clauses: list[str] = []
         params: list[Any] = []
@@ -337,6 +473,12 @@ class LocalSQLiteStore:
         if doctor_id is not None:
             clauses.append("doctor_id = ?")
             params.append(doctor_id)
+        if status is not None:
+            clauses.append("status = ?")
+            params.append(status)
+        if template_code is not None:
+            clauses.append("template_code = ?")
+            params.append(template_code)
 
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         sql = f"SELECT * FROM local_protocols {where_sql} ORDER BY updated_at DESC"
@@ -361,7 +503,10 @@ class LocalSQLiteStore:
             "doctor_name": row["doctor_name"],
             "visit_date": row["visit_date"],
             "template_type": row["template_type"],
+            "template_code": row["template_code"],
             "status": row["status"],
+            "sync_status": row["sync_status"],
+            "ai_assisted": bool(row["ai_assisted"]),
             "fields": json.loads(row["fields_json"]),
             "synced_to_mydoc": False,
             "disclaimer": row["disclaimer"],
@@ -407,6 +552,150 @@ class LocalSQLiteStore:
                     extra={"extra_data": {"kind": kind, "error": str(exc)}},
                 )
         return migrated, skipped
+
+    # --- Local DEMO records (lab results, documents, media, demo payments, bonuses) ---
+
+    def insert_record(self, item: dict[str, Any], *, ignore_existing: bool = False) -> None:
+        verb = "INSERT OR IGNORE" if ignore_existing else "INSERT"
+        sql = f"""
+        {verb} INTO local_records (
+            id, kind, branch_id, patient_id, appointment_id, protocol_id, title, category, status,
+            record_date, amount, payload_json, origin, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """
+        params = (
+            item["id"],
+            item["kind"],
+            int(item["branch_id"]),
+            int(item["patient_id"]),
+            item.get("appointment_id"),
+            item.get("protocol_id"),
+            item["title"],
+            item.get("category", ""),
+            item.get("status", ""),
+            item["record_date"],
+            item.get("amount"),
+            json.dumps(item.get("payload", {}), ensure_ascii=False),
+            item["origin"],
+            item["created_at"],
+        )
+        with self._lock:
+            conn = self._connect()
+            try:
+                with conn:
+                    conn.execute(sql, params)
+            finally:
+                conn.close()
+
+    def list_records(self, *, kind: str, patient_id: int, branch_id: int) -> list[dict[str, Any]]:
+        sql = """
+        SELECT * FROM local_records WHERE kind = ? AND patient_id = ? AND branch_id = ?
+        ORDER BY record_date DESC, id
+        """
+        with self._lock:
+            conn = self._connect()
+            try:
+                rows = conn.execute(sql, (kind, int(patient_id), int(branch_id))).fetchall()
+                return [self._row_to_record(r) for r in rows]
+            finally:
+                conn.close()
+
+    def get_record(self, record_id: str) -> Optional[dict[str, Any]]:
+        with self._lock:
+            conn = self._connect()
+            try:
+                row = conn.execute("SELECT * FROM local_records WHERE id = ?", (record_id,)).fetchone()
+                return self._row_to_record(row) if row else None
+            finally:
+                conn.close()
+
+    @staticmethod
+    def _row_to_record(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "kind": row["kind"],
+            "branch_id": row["branch_id"],
+            "patient_id": row["patient_id"],
+            "appointment_id": row["appointment_id"],
+            "protocol_id": row["protocol_id"],
+            "title": row["title"],
+            "category": row["category"],
+            "status": row["status"],
+            "record_date": row["record_date"],
+            "amount": row["amount"],
+            "payload": json.loads(row["payload_json"] or "{}"),
+            "origin": row["origin"],
+            "created_at": row["created_at"],
+        }
+
+    # --- In-app notifications ---
+
+    def insert_notification(self, item: dict[str, Any]) -> None:
+        sql = """
+        INSERT OR IGNORE INTO notifications (
+            id, recipient_role, recipient_id, branch_id, kind, title, body, channel_whatsapp,
+            related_id, is_read, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+        """
+        params = (
+            item["id"],
+            item["recipient_role"],
+            str(item["recipient_id"]),
+            int(item["branch_id"]),
+            item["kind"],
+            item["title"],
+            item["body"],
+            item.get("channel_whatsapp", "not_configured"),
+            item.get("related_id"),
+            item["created_at"],
+        )
+        with self._lock:
+            conn = self._connect()
+            try:
+                with conn:
+                    conn.execute(sql, params)
+            finally:
+                conn.close()
+
+    def list_notifications(self, *, recipient_role: str, recipient_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        sql = """
+        SELECT * FROM notifications WHERE recipient_role = ? AND recipient_id = ?
+        ORDER BY created_at DESC, id DESC LIMIT ?
+        """
+        with self._lock:
+            conn = self._connect()
+            try:
+                rows = conn.execute(sql, (recipient_role, str(recipient_id), int(limit))).fetchall()
+                return [
+                    {
+                        "id": r["id"],
+                        "branch_id": r["branch_id"],
+                        "kind": r["kind"],
+                        "title": r["title"],
+                        "body": r["body"],
+                        "channel_whatsapp": r["channel_whatsapp"],
+                        "related_id": r["related_id"],
+                        "is_read": bool(r["is_read"]),
+                        "created_at": r["created_at"],
+                    }
+                    for r in rows
+                ]
+            finally:
+                conn.close()
+
+    def mark_notifications_read(self, *, recipient_role: str, recipient_id: str, ids: Optional[list[str]] = None) -> int:
+        sql = "UPDATE notifications SET is_read = 1 WHERE recipient_role = ? AND recipient_id = ?"
+        params: list[Any] = [recipient_role, str(recipient_id)]
+        if ids:
+            sql += f" AND id IN ({','.join('?' for _ in ids)})"
+            params.extend(ids)
+        with self._lock:
+            conn = self._connect()
+            try:
+                with conn:
+                    return conn.execute(sql, params).rowcount
+            finally:
+                conn.close()
 
     # --- Revoked Session Tokens ---
 
