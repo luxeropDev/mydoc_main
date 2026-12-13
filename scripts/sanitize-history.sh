@@ -11,6 +11,10 @@
 #   and the QA screenshots that showed a patient's full name.
 # * Replaces the historical MyDoc API token (read at runtime from backend/.env MYDOC_API_TOKEN, never
 #   printed or stored in the repo) with a placeholder in every file version.
+# * Removes the organizer's case document (MEDTECH_HACKATHON_MYDOC_FULL.md, with Google Drive links)
+#   from ALL commits, and strips any Google Drive link / local /home/<user> path that may remain elsewhere.
+# * Optional: SANITIZE_MAILMAP=/path/to/mailmap (kept OUTSIDE the repo) rewrites author/committer emails,
+#   e.g. "luxeropdev <ID+login@users.noreply.github.com> <old@email>". Names, dates and order are kept.
 # Requires git-filter-repo (Arch: sudo pacman -S git-filter-repo, or pip install git-filter-repo).
 set -euo pipefail
 
@@ -33,6 +37,8 @@ PII_SCREENSHOTS=(
   artifacts/qa/android/protocol/06_protocol_completed_local.png
 )
 
+ORGANIZER_DOCS=(MEDTECH_HACKATHON_MYDOC_FULL.md)
+
 TMP="$(mktemp -d)"; chmod 700 "$TMP"; trap 'rm -rf "$TMP"' EXIT
 REPLACE="$TMP/replace.txt"; : >"$REPLACE"; chmod 600 "$REPLACE"
 TOKEN="$(sed -n 's/^MYDOC_API_TOKEN=//p' "$SRC/backend/.env" 2>/dev/null | tr -d '"'"'"' \r' | head -1)"
@@ -42,6 +48,8 @@ else
   echo "WARNING: no MYDOC_API_TOKEN in $SRC/backend/.env — token replacement skipped"
 fi
 unset TOKEN
+printf '%s\n' 'regex:https?://(drive|docs)\.google\.com/[^\s)>\]"]+==><ORGANIZER_LINK_REMOVED>' \
+  'regex:/home/[A-Za-z0-9_.-]+/==>~/' >>"$REPLACE"
 
 SRC_HEAD="$(git -C "$SRC" rev-parse HEAD)"
 SRC_COUNT="$(git -C "$SRC" rev-list --count --all)"
@@ -57,8 +65,12 @@ git fetch --quiet --tags origin
 args=(--force --prune-empty never --prune-degenerate never --invert-paths
       --path-glob '*.db' --path-glob '*.db-wal' --path-glob '*.db-shm'
       --path-glob '*.sqlite' --path-glob '*.sqlite3')
-for p in "${PII_SCREENSHOTS[@]}"; do args+=(--path "$p"); done
+for p in "${PII_SCREENSHOTS[@]}" "${ORGANIZER_DOCS[@]}"; do args+=(--path "$p"); done
 [[ -s "$REPLACE" ]] && args+=(--replace-text "$REPLACE")
+if [[ -n "${SANITIZE_MAILMAP:-}" ]]; then
+  [[ -f "$SANITIZE_MAILMAP" ]] || { echo "SANITIZE_MAILMAP file not found"; exit 1; }
+  args+=(--mailmap "$SANITIZE_MAILMAP")
+fi
 "$GFR" "${args[@]}" >/dev/null
 
 git reflog expire --expire=now --all
