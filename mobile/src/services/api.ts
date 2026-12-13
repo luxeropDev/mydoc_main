@@ -41,6 +41,10 @@ export class ApiError extends Error {
 
 function resolveBaseUrl(): string {
   const configured = process.env.EXPO_PUBLIC_API_BASE_URL?.trim();
+  // Explicit override for emulators/Waydroid using `adb reverse` (loopback is then correct on the device).
+  if (configured && process.env.EXPO_PUBLIC_FORCE_API_BASE_URL === '1') {
+    return configured.replace(/\/$/, '');
+  }
   if (configured && !configured.includes('localhost') && !configured.includes('127.0.0.1')) {
     return configured.replace(/\/$/, '');
   }
