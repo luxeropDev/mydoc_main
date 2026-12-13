@@ -46,6 +46,14 @@ export class ApiError extends Error {
   }
 }
 
+function isPrivateLanIPv4(host: string): boolean {
+  const m = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host);
+  if (!m) return false;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  return a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
+}
+
 function resolveBaseUrl(): string {
   const configured = process.env.EXPO_PUBLIC_API_BASE_URL?.trim();
   // Explicit override for emulators/Waydroid using `adb reverse` (loopback is then correct on the device).
@@ -56,7 +64,9 @@ function resolveBaseUrl(): string {
     return configured.replace(/\/$/, '');
   }
 
-  // On physical devices running Expo Go, derive LAN host from Expo debuggerHost
+  // On physical devices running Expo Go in LAN mode, derive the BFF host from the Metro host.
+  // Only for private LAN IPv4: with `expo start --tunnel` the Metro host is an *.exp.direct
+  // tunnel that does NOT serve the BFF — the jury setup must set EXPO_PUBLIC_API_BASE_URL (HTTPS).
   const hostUri =
     Constants.expoConfig?.hostUri ??
     (Constants as unknown as { manifest2?: { extra?: { expoGo?: { debuggerHost?: string } } } })
@@ -64,7 +74,7 @@ function resolveBaseUrl(): string {
 
   if (hostUri) {
     const host = hostUri.split(':')[0];
-    if (host && host !== 'localhost' && host !== '127.0.0.1') {
+    if (host && isPrivateLanIPv4(host)) {
       return `http://${host}:8000`;
     }
   }
