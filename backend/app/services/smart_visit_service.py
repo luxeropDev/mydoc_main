@@ -11,12 +11,12 @@ from app.schemas.smart_visit import (
     SmartVisitStructuredBrief,
     SmartVisitUpdateRequest,
 )
-from app.services.local_store import JsonFileStore
+from app.services.sqlite_store import LocalSQLiteStore
 from app.utils.time_utils import format_almaty_datetime, now_almaty
 
 
 def build_structured_brief(answers: SmartVisitAnswers) -> SmartVisitStructuredBrief:
-    """Deterministic, safe structuring of patient pre-visit answers.
+    """Deterministic clinical complaint structurer (Privacy-by-Design, no external LLM).
 
     Safety guarantees:
     - Never diagnoses or suggests medical conditions.
@@ -64,8 +64,19 @@ def build_structured_brief(answers: SmartVisitAnswers) -> SmartVisitStructuredBr
 class SmartVisitService:
     def __init__(self, storage_path: Optional[Path] = None) -> None:
         settings = get_settings()
-        path = storage_path or (Path(settings.local_storage_dir) / "smart_visits.json")
-        self._store = JsonFileStore(path)
+        if storage_path is None:
+            base_dir = Path(settings.local_storage_dir)
+            db_path = base_dir / "mydoc_local.db"
+            legacy_json = base_dir / "smart_visits.json"
+        elif storage_path.suffix == ".db":
+            db_path = storage_path
+            legacy_json = storage_path.parent / "smart_visits.json"
+        else:
+            legacy_json = storage_path
+            db_path = storage_path.with_suffix(".db")
+
+        self._store = LocalSQLiteStore(db_path)
+        self._store.migrate_json_records(legacy_json, "smart_visit", SmartVisitRecord.model_validate)
 
     def list_records(
         self,
@@ -75,23 +86,19 @@ class SmartVisitService:
         doctor_id: Optional[int] = None,
         appointment_id: Optional[int] = None,
     ) -> list[SmartVisitRecord]:
-        items = [SmartVisitRecord.model_validate(raw) for raw in self._store.read_all()]
-        if branch_id is not None:
-            items = [i for i in items if i.branch_id == branch_id]
-        if patient_id is not None:
-            items = [i for i in items if i.patient_id == patient_id]
-        if doctor_id is not None:
-            items = [i for i in items if i.doctor_id == doctor_id]
-        if appointment_id is not None:
-            items = [i for i in items if i.appointment_id == appointment_id]
-        items.sort(key=lambda x: x.updated_at, reverse=True)
-        return items
+        rows = self._store.list_smart_visits(
+            branch_id=branch_id,
+            patient_id=patient_id,
+            doctor_id=doctor_id,
+            appointment_id=appointment_id,
+        )
+        return [SmartVisitRecord.model_validate(r) for r in rows]
 
     def get_record(self, record_id: str) -> SmartVisitRecord:
-        for raw in self._store.read_all():
-            if raw.get("id") == record_id:
-                return SmartVisitRecord.model_validate(raw)
-        raise AppError("Smart Visit анкета не найдена.", status_code=404, code="SMART_VISIT_NOT_FOUND")
+        raw = self._store.get_smart_visit(record_id)
+        if raw is None:
+            raise AppError("Smart Visit анкета не найдена.", status_code=404, code="SMART_VISIT_NOT_FOUND")
+        return SmartVisitRecord.model_validate(raw)
 
     def create_record(self, req: SmartVisitCreateRequest) -> SmartVisitRecord:
         now_str = format_almaty_datetime(now_almaty())
@@ -113,27 +120,33 @@ class SmartVisitService:
             created_at=now_str,
             updated_at=now_str,
         )
-        items = self._store.read_all()
-        items.append(record.model_dump())
-        self._store.write_all(items)
+        self._store.insert_smart_visit(record.model_dump())
         return record
 
     def update_record(self, record_id: str, req: SmartVisitUpdateRequest) -> SmartVisitRecord:
-        items = self._store.read_all()
-        for idx, raw in enumerate(items):
-            if raw.get("id") == record_id:
-                record = SmartVisitRecord.model_validate(raw)
-                if req.brief is not None:
-                    record.brief = req.brief
-                if req.doctor_notes is not None:
-                    record.doctor_notes = req.doctor_notes
-                if req.status is not None:
-                    record.status = req.status
-                record.updated_at = format_almaty_datetime(now_almaty())
-                items[idx] = record.model_dump()
-                self._store.write_all(items)
-                return record
-        raise AppError("Smart Visit анкета не найдена.", status_code=404, code="SMART_VISIT_NOT_FOUND")
+        record = self.get_record(record_id)
+        if req.brief is not None:
+            record.brief = req.brief
+        if req.doctor_notes is not None:
+            record.doctor_notes = req.doctor_notes
+        if req.status is not None:
+            record.status = req.status
+        record.synced_to_mydoc = False
+        record.updated_at = format_almaty_datetime(now_almaty())
+        updated = self._store.update_smart_visit(
+            record_id=record_id,
+            brief=record.brief.model_dump(),
+            doctor_notes=record.doctor_notes,
+            status=record.status,
+            updated_at=record.updated_at,
+        )
+        if not updated:
+            raise AppError("Smart Visit анкета не найдена.", status_code=404, code="SMART_VISIT_NOT_FOUND")
+        return record
+
+    def delete_record(self, record_id: str) -> None:
+        if not self._store.delete_smart_visit(record_id):
+            raise AppError("Smart Visit анкета не найдена.", status_code=404, code="SMART_VISIT_NOT_FOUND")
 
 
 _smart_visit_service: Optional[SmartVisitService] = None
