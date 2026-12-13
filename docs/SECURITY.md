@@ -1,6 +1,6 @@
 # SECURITY.md — модель безопасности MyDoc Connected Care
 
-_Дата последней проверки: 2026-12-13 (ветка `audit/hardening-2026-12`)._
+_Дата последней проверки: 2026-12-13 (финальная реализация, ветка `main`)._
 
 ## 1. Режимы конфигурации (`APP_ENV`)
 
@@ -32,9 +32,27 @@ _Дата последней проверки: 2026-12-13 (ветка `audit/har
 
 ## 3. Известные ограничения (честно)
 - **Модель филиалов врача.** MyDoc v1.1 не отдаёт привязку «авторизованный врач ↔ филиал» (нет auth API). `allowed_branch_ids` = филиалы подписчика, суженные `DEMO_*_BRANCH_IDS`. Это ограничение демо-режима, а не персональные права.
-- **Врач ↔ пациент.** Врач видит пациентов любого своего разрешённого филиала (в API нет связи «лечащий врач»). Для `DELETE/PATCH /appointments/{id}` принадлежность записи филиалу врачом не перепроверяется через journal (пагинация могла бы давать ложные отказы) — **средний риск**, вне демо.
+- **Врач ↔ пациент.** Врач видит пациентов любого своего разрешённого филиала (в API нет связи «лечащий врач»).
 - **Rate limiting.** `SerializedRateLimiter` и `LoginThrottle` — внутрипроцессные (один worker). При нескольких workers/инстансах лимиты не общие; интерфейс готов к замене на общее хранилище.
 - Сессия — stateless токен 24 ч без refresh; отзыв «всех сессий пользователя» и лимит активных сессий **не реализованы**.
 - В `mydoc_client` нет ограничения размера ответа (**низкий риск**, base URL фиксирован конфигом, редиректы httpx не следуются).
+- Idempotency-Key записи, AI rate limit — внутрипроцессные (как и прочие лимиты).
 - Старые `.json` в `backend/data` (legacy-миграция) могут содержать записи Smart Visit/протоколов — файл не удалён автоматически; нужен план очистки (см. KNOWN_LIMITATIONS.md).
 - SQLite не шифруется (at-rest encryption — вне объёма).
+
+## 4. Добавлено в финальной реализации (2026-12-13)
+| Мера | Где | Тест |
+|---|---|---|
+| **IDOR врача закрыт:** `PATCH/DELETE /appointments/{id}` для обеих ролей ищут запись через `GET /journal?id=…&branch_id=…` и требуют совпадения филиала (из allowlist токена) и, для пациента, `patient_id`; иначе 403 без мутирующего запроса | `api/v1/mydoc.py::_assert_appointment_access` | `test_doctor_cannot_cancel_or_reschedule_appointment_of_foreign_branch`, `test_patient_cannot_cancel_foreign_appointment` |
+| Защита от дублей записи: `Idempotency-Key` (повтор → исходный результат, параллельный → 409) | `api/v1/mydoc.py` | `test_booking_idempotency_*`, `test_failed_booking_can_be_retried_with_same_key` |
+| Успех записи показывается только при `id` от MyDoc; `token` записи не передаётся в приложение | `_validated_created_appointment` | `test_booking_without_confirmed_id_is_not_reported_as_success` |
+| Привязка пациента к карте MyDoc с проверкой телефона, fail-closed при неоднозначности | `services/auth_service.py` | `test_patient_binding_on_login[*]` |
+| Протоколы: пациент видит только `completed_local`; врач с `doctor_id` пишет только от своего имени и правит только свои | `api/v1/protocols.py` | `test_protocol_lifecycle_*`, `test_bound_doctor_identity_is_enforced_on_protocols` |
+| Локальные разделы: филиал обязателен и из allowlist, пациент — только свои, финансы — только пациенту, файл медиа — владельцу, имя файла на сервере не раскрывается, path traversal исключён | `api/v1/records.py`, `local_records_service.py` | `test_records_access_control` |
+| Синтетика `DEMO` только для официального тестового пациента | `ensure_seed` | `test_synthetic_records_only_for_official_test_patient` |
+| AI: только врач; ключ только в backend; ИИН/телефон во входе → 422; лимит длины входа/выхода; таймаут; rate limit; ответы/заметки не логируются; ошибки провайдера без тела ответа | `services/ai/*`, `api/v1/ai.py` | 15 AI-тестов |
+| Маскирование `phone/iin/fio/…` в access-логе uvicorn | `core/logging.py` | `test_access_log_redacts_patient_identifiers_in_query` |
+| `RoleGate` на клиенте: без гидратированной сессии нужной роли экраны группы не рендерятся (UX; авторизация — на BFF) | `mobile/src/components/domain/RoleGate.tsx` | Waydroid `errors/04` |
+| SQLite: версионированная миграция с автобэкапом, файлы 0600; тесты больше не пишут в реальную БД | `services/sqlite_store.py`, `tests/conftest.py` | `test_v1_database_is_migrated_with_backup` |
+
+AI-провайдер по умолчанию — локальный Ollama: клинические заметки не покидают сервер BFF. При облачном провайдере (`AI_PROVIDER=gemini|openai`) заметки передаются внешнему сервису — допустимо только для синтетических данных до заключения DPA.
