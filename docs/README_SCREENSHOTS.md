@@ -1,3 +1,5 @@
+> **Историческая редакция.** Актуальные статусы и расхождения между отчётами — `KNOWN_LIMITATIONS.md` (раздел «Дополнения аудита») и `QA_REPORT.md`.
+
 # MyDoc — Connected Care: Screenshot Registry & Capture Guide
 
 **Last updated:** 2026-12-12  
