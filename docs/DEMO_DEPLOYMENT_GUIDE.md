@@ -19,6 +19,8 @@ iPhone (Expo Go) ──JS bundle──▶ *.exp.direct (`npx expo start --tunnel
 |---|---|
 | `MYDOC_MODE=synthetic`: MyDoc заменён вымышленными данными внутри BFF, сетевой клиент MyDoc даже не создаётся | `PUBLIC_DEMO` не стартует иначе (`backend/app/core/security.py`); тест `test_synthetic_mode_never_builds_real_client` |
 | `MYDOC_API_TOKEN` пуст | старт падает, если токен задан |
+| Свой `SESSION_SECRET` демо (`DEMO_SESSION_SECRET`), не из `backend/.env` | сессии жюри недействительны на live-BFF той же машины |
+| `MYDOC_LIVE_WRITES_ENABLED=false` (и по умолчанию везде) | даже в режиме `live` POST/PATCH/DELETE к реальной МИС отклоняются до отправки |
 | `DEMO_PATIENT_ID`/`DEMO_DOCTOR_ID` пусты (реальные ID МИС) | старт падает |
 | Отдельная SQLite `~/.local/share/mydoc-demo/data` (в `backend/data` могут быть реальные локальные протоколы) | старт падает, если `LOCAL_STORAGE_DIR` = `backend/data` |
 | Нет входа без пароля, `/docs` закрыт, пароли ≥12 символов и не дефолтные, сильный `SESSION_SECRET`, без `CORS=*` | старт падает |
@@ -39,9 +41,9 @@ iPhone (Expo Go) ──JS bundle──▶ *.exp.direct (`npx expo start --tunnel
 
 ```bash
 cd backend && python -m venv .venv && .venv/bin/pip install -r requirements.txt
-cp .env.example .env        # если нет; нужен SESSION_SECRET ≥32 символов. Токен MyDoc для публичного режима НЕ нужен
+# backend/.env для синтетического демо НЕ нужен (токен MyDoc тоже)
 cd ../mobile && npm ci      # mobile/.npmrc уже содержит legacy-peer-deps=true
-cd .. && scripts/demo-public.sh init   # пароли жюри → ~/.config/mydoc-demo/public-demo.env (chmod 600, вне репозитория)
+cd .. && scripts/demo-public.sh init   # пароли жюри + отдельный DEMO_SESSION_SECRET → ~/.config/mydoc-demo/public-demo.env (chmod 600)
 ```
 `cloudflared`: `sudo pacman -S cloudflared` или официальный бинарник с https://github.com/cloudflare/cloudflared/releases (сверить SHA256 из release notes) в `~/.local/share/mydoc-demo/bin/cloudflared`.
 
@@ -58,7 +60,7 @@ scripts/demo-public.sh stop
 ```bash
 scripts/demo-public.sh start
 ```
-1. BFF стартует с `APP_ENV=demo PUBLIC_DEMO=true MYDOC_MODE=synthetic MYDOC_API_TOKEN= DEMO_PATIENT_ID= DEMO_DOCTOR_ID= LOCAL_STORAGE_DIR=~/.local/share/mydoc-demo/data DEMO_QUICK_LOGIN_ENABLED=false API_DOCS_ENABLED=false`.
+1. BFF стартует с `APP_ENV=demo PUBLIC_DEMO=true MYDOC_MODE=synthetic MYDOC_API_TOKEN= DEMO_PATIENT_ID= DEMO_DOCTOR_ID= LOCAL_STORAGE_DIR=~/.local/share/mydoc-demo/data DEMO_QUICK_LOGIN_ENABLED=false API_DOCS_ENABLED=false MYDOC_LIVE_WRITES_ENABLED=false SESSION_SECRET=$DEMO_SESSION_SECRET`.
 2. Выполняется preflight; если он провален, BFF останавливается, туннель **не** запускается.
 3. Запускается `cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8001`; URL берётся из лога.
 4. Скрипт ждёт ответа `/health` **по публичному HTTPS** и только потом печатает URL.

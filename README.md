@@ -185,7 +185,7 @@ flowchart LR
 ## Стек технологий
 
 - **Mobile**: React Native 0.88, Expo SDK 58, Expo Router, TypeScript 6, Zustand, TanStack Query, Lucide Icons, Expo Google Fonts (Playfair Display, Manrope).
-- **Backend (BFF)**: Python 3.14, FastAPI, Pydantic v2, httpx, uvicorn, pytest.
+- **Backend (BFF)**: Python ≥ 3.10 (проверено на 3.14), FastAPI, Pydantic v2, httpx, uvicorn, pytest.
 - **Интеграция**: MyDoc REST API v1.1 (`Asia/Almaty`, UTC+5).
 
 ---
@@ -226,7 +226,55 @@ mydocSystem/
 
 ---
 
-## Быстрый запуск
+## Синтетическое демо для тестировщика (без секретов и без реального MyDoc)
+
+Всё ниже работает на **вымышленных данных** (`MYDOC_MODE=synthetic`): токен MyDoc, доступ к реальной МИС и файлы с машины разработчиков не нужны. Записи создаются только в памяти BFF и исчезают после остановки.
+
+**Требования**
+
+| | Arch Linux | Ubuntu 22.04/24.04 | macOS |
+|---|---|---|---|
+| Git, curl | `sudo pacman -S git curl` | `sudo apt install git curl` | Xcode Command Line Tools |
+| Python ≥ 3.10 + venv | `sudo pacman -S python` | `sudo apt install python3 python3-venv` | `brew install python` |
+| Node.js ≥ 22.13 (требование Expo SDK 58) | `sudo pacman -S nodejs npm` | **не из apt** (там Node 18): [nvm](https://github.com/nvm-sh/nvm) → `nvm install 22` | `brew install node@22` или nvm |
+| Телефон/эмулятор | Expo Go (SDK 58) на телефоне, Android Emulator или iOS Simulator (только macOS) | | |
+| Только для телефона вне вашей сети | `cloudflared` (`sudo pacman -S cloudflared`) | [пакет cloudflared](https://github.com/cloudflare/cloudflared/releases) | `brew install cloudflared` |
+
+**1. Установка (один раз)**
+```bash
+git clone <URL-публичного-репозитория> mydoc && cd mydoc
+python3 -m venv backend/.venv && backend/.venv/bin/pip install -r backend/requirements.txt
+(cd mobile && npm ci)                  # mobile/.npmrc уже содержит legacy-peer-deps=true
+scripts/demo-public.sh init            # пароли демо-аккаунтов → ~/.config/mydoc-demo/public-demo.env
+cat ~/.config/mydoc-demo/public-demo.env
+```
+`backend/.env` для синтетического демо не нужен.
+
+**2. Запуск BFF** (синтетика + проверки безопасности; печатает `preflight OK`)
+```bash
+scripts/demo-public.sh local           # только 127.0.0.1:8001, без публикации в интернет
+```
+
+**3. Открыть приложение** (во втором терминале, из `mobile/`)
+
+| Где | Команда | Дальше |
+|---|---|---|
+| Android Emulator (Android Studio) | `EXPO_PUBLIC_API_BASE_URL=http://10.0.2.2:8001 npx expo start --clear` | клавиша `a` |
+| iOS Simulator (macOS) | `EXPO_PUBLIC_API_BASE_URL=http://127.0.0.1:8001 EXPO_PUBLIC_FORCE_API_BASE_URL=1 npx expo start --clear` | клавиша `i` |
+| Waydroid / Android по USB | `adb reverse tcp:8001 tcp:8001 && adb reverse tcp:8081 tcp:8081`, затем `EXPO_PUBLIC_API_BASE_URL=http://127.0.0.1:8001 EXPO_PUBLIC_FORCE_API_BASE_URL=1 npx expo start --localhost --clear` | `adb shell am start -a android.intent.action.VIEW -d exp://127.0.0.1:8081 host.exp.exponent` |
+| Физический iPhone/Android | вместо шага 2: `scripts/demo-public.sh stop && scripts/demo-public.sh start` (HTTPS-туннель, URL записывается в `mobile/.env.local`), затем `npx expo start --tunnel --clear` | отсканировать QR (iPhone — камерой) |
+
+**4. Сценарии.** Пациент: «Я — пациент» → `+7 777 788 88 88` → пароль `DEMO_PATIENT_PASSWORD` → **«Войти по паролю»** («Быстрый вход» в этом режиме намеренно отключён). Врач: Профиль → «Переключиться в режим врача» → `+7 701 555 12 34` → `DEMO_DOCTOR_PASSWORD`. Филиал: плашка вверху экрана → MD (id 2) или MD-2 (id 19). Все люди и клиники помечены «(DEMO)».
+
+**5. Скриншоты** сохраняйте вне Git или в `artifacts/qa/<платформа>-tester/`: Android `adb exec-out screencap -p > shot.png`, iOS Simulator `xcrun simctl io booted screenshot shot.png`, телефон — системные скриншоты. В синтетическом режиме реальных ФИО/ИИН/телефонов на экранах нет.
+
+**6. Завершение:** `Ctrl+C` в терминале Metro, затем `scripts/demo-public.sh stop` (останавливает только свои процессы, публичный URL перестаёт работать).
+
+Подробно, включая сценарий для жюри и действия при потере связи — [docs/DEMO_DEPLOYMENT_GUIDE.md](docs/DEMO_DEPLOYMENT_GUIDE.md).
+
+---
+
+## Быстрый запуск (режим `live`, нужен токен подписчика MyDoc)
 
 ### 1. Запуск Backend (FastAPI)
 
@@ -236,6 +284,7 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 cp .env.example .env
 # Укажите MYDOC_API_TOKEN, demo-пароли, DEMO_PATIENT_ID и SESSION_SECRET в backend/.env
+# Создание/перенос/отмена записей в реальной МИС выключены, пока не задано MYDOC_LIVE_WRITES_ENABLED=true
 # По умолчанию — только loopback; для телефона в Wi-Fi укажите LAN-IP вместо 127.0.0.1 (не 0.0.0.0)
 .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
@@ -290,6 +339,7 @@ npm run typecheck
 | `DEMO_PATIENT_ID` | Карта официального тестового пациента (проверяется по телефону) | — |
 | `AI_ENABLED`, `AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY` | MyDoc AI (по умолчанию выключен; `ollama` без ключа) | `false`, `ollama` |
 | `MYDOC_MODE` | `live` — реальный MyDoc API; `synthetic` — вымышленные данные без сети | `live` |
+| `MYDOC_LIVE_WRITES_ENABLED` | Разрешить запись в **реальную** МИС (POST/PATCH/DELETE); чтение работает всегда | `false` |
 | `PUBLIC_DEMO` | BFF доступен из интернета: строгая проверка конфигурации при старте (см. выше) | `false` |
 | `LOCAL_STORAGE_DIR` | Каталог локальной SQLite (создаётся автоматически, пустая БД при первом запуске) | `./data` |
 
