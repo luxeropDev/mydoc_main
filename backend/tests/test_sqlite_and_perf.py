@@ -45,14 +45,17 @@ def test_sqlite_protocol_crud_and_restart_persistence(tmp_path: Path):
             fields=ProtocolFields(complaints="Головная боль", recommendations="Отдых"),
         ),
     )
-    assert updated.status == "completed"
+    # Legacy "completed" input is normalized to the explicit local status.
+    assert updated.status == "completed_local"
+    assert updated.sync_status == "not_synced"
     assert updated.fields.recommendations == "Отдых"
     assert updated.synced_to_mydoc is False
 
     # Simulate restart with new service instance pointing at same DB
     svc_restarted = ProtocolService(storage_path=db_path)
     fetched = svc_restarted.get_protocol(created.id)
-    assert fetched.status == "completed"
+    assert fetched.status == "completed_local"
+    assert fetched.sync_status == "not_synced"
     assert fetched.fields.recommendations == "Отдых"
 
     # Delete
@@ -243,12 +246,13 @@ def test_doctor_schedule_optimization_skips_unused_calls_and_reuses_cache():
     assert r_empty.status_code == 200
     assert upstream_calls == ["journal", "worktime"]
 
-    # 2. First non-empty schedule loads services + users (worktime already cached -> 3 calls)
+    # 2. Another day: worktime is day-scoped (MyDoc /worktime ``day`` filter), so it is fetched for
+    #    that day; services + users are loaded once because the schedule is non-empty.
     upstream_calls.clear()
     r_first = tc.get("/api/v1/doctor/schedule?branch_id=2&day=2026-12-15", headers=headers)
     assert r_first.status_code == 200
     assert r_first.json()["data"]["appointments"][0]["doctor_name"] == "Д-р Сериков"
-    assert upstream_calls == ["journal", "services", "users"]
+    assert upstream_calls == ["journal", "worktime", "services", "users"]
 
     # 3. Subsequent schedule fetch hits cache for worktime, services, users -> ONLY 1 upstream call (journal)!
     upstream_calls.clear()
