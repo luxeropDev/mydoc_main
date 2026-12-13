@@ -17,6 +17,16 @@ from app.integrations.response_parser import MyDocEnvelope, parse_mydoc_response
 logger = get_logger(__name__)
 
 
+_SENSITIVE_PARAM_KEYS = {"iin", "phone", "cl_iin", "cl_phone", "cl_passport", "password", "token"}
+
+
+def _sanitize_log_params(params: dict[str, Any]) -> dict[str, Any]:
+    return {
+        k: ("***" if k.lower() in _SENSITIVE_PARAM_KEYS else v)
+        for k, v in params.items()
+    }
+
+
 class MyDocClient:
     """Centralized, rate-limited HTTP client for MyDoc REST API v1.1."""
 
@@ -93,7 +103,13 @@ class MyDocClient:
             try:
                 logger.info(
                     "MyDoc API request",
-                    extra={"extra_data": {"method": method_upper, "path": clean_path, "params": clean_params}},
+                    extra={
+                        "extra_data": {
+                            "method": method_upper,
+                            "path": clean_path,
+                            "params": _sanitize_log_params(clean_params),
+                        }
+                    },
                 )
                 resp = await self._get_client().request(
                     method=method_upper,
